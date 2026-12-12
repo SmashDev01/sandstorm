@@ -8,12 +8,12 @@ use api::{
 };
 use futures_util::{SinkExt, StreamExt};
 use metrics::{summary_interval, PendingMetrics};
+use opportunity::candidate_from_transaction;
 use serde_json::{json, Value};
 use std::{collections::HashMap, sync::Arc};
 use tokio::{select, sync::RwLock, time::interval};
 use tokio_tungstenite::{connect_async, tungstenite::Message};
 use tracing::{error, info, warn};
-use opportunity::candidate_from_transaction;
 use transaction::pending_transaction_hash;
 
 fn install_crypto_provider() {
