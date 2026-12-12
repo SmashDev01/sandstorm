@@ -9,13 +9,13 @@ use api::{
     record_opportunity, record_pool, record_transaction, serve, set_connected, AppState,
     DashboardSnapshot,
 };
+use futures_util::{SinkExt, StreamExt};
+use metrics::{summary_interval, PendingMetrics};
+use opportunity::candidate_from_transaction;
 use pool::{
     decode_pair_address, decode_reserves, decode_token_address, encode_get_pair,
     encode_get_reserves, encode_token0, eth_call_request, PoolSnapshot, UNISWAP_V2_FACTORY,
 };
-use futures_util::{SinkExt, StreamExt};
-use metrics::{summary_interval, PendingMetrics};
-use opportunity::candidate_from_transaction;
 use serde_json::{json, Value};
 use std::{collections::HashMap, sync::Arc};
 use tokio::{
