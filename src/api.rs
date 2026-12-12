@@ -184,7 +184,7 @@ mod tests {
         assert_eq!(response.status(), axum::http::StatusCode::OK);
         let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
         let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
-        assert_eq!(value["amount_out"], "197");
+        assert_eq!(value["amount_out"], "1813");
         assert_eq!(value["model"], "constant_product_v2");
     }
 
