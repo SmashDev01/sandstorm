@@ -4,7 +4,7 @@ mod transaction;
 use futures_util::{SinkExt, StreamExt};
 use metrics::{summary_interval, PendingMetrics};
 use serde_json::{json, Value};
-use tokio::{time::interval, select};
+use tokio::{select, time::interval};
 use tokio_tungstenite::{connect_async, tungstenite::Message};
 use tracing::{error, info, warn};
 use transaction::pending_transaction_hash;
