@@ -46,6 +46,7 @@ Railway automatically rebuilds and deploys when new commits are pushed to the co
 
 - `GET /api/status` — connection state and notification counters.
 - `GET /api/transactions` — the latest unique pending transaction hashes observed.
+- `GET /api/opportunities` — pending transactions whose calldata matches known swap-router selectors. These are screening candidates only, not verified arbitrage opportunities or profit estimates.
 
 ## Safety boundary
 
