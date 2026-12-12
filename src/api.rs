@@ -1,3 +1,4 @@
+use crate::opportunity::OpportunityCandidate;
 use axum::{extract::State, routing::get, Json, Router};
 use serde::Serialize;
 use std::sync::Arc;
@@ -16,6 +17,7 @@ pub struct DashboardSnapshot {
     pub unique_transactions: u64,
     pub duplicate_notifications: u64,
     pub latest_transactions: Vec<ObservedTransaction>,
+    pub opportunity_candidates: Vec<OpportunityCandidate>,
 }
 
 #[derive(Clone, Serialize)]
@@ -28,6 +30,7 @@ pub fn app(state: AppState) -> Router {
     Router::new()
         .route("/api/status", get(status))
         .route("/api/transactions", get(transactions))
+        .route("/api/opportunities", get(opportunities))
         .fallback_service(ServeDir::new("dashboard").append_index_html_on_directories(true))
         .with_state(state)
 }
@@ -176,4 +179,13 @@ mod tests {
         let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(value[0]["hash"], "0xabc");
     }
+}
+
+pub async fn record_opportunity(state: &AppState, candidate: OpportunityCandidate) {
+    let mut snapshot = state.dashboard.write().await;
+    if snapshot.opportunity_candidates.iter().any(|item| item.hash == candidate.hash) {
+        return;
+    }
+    snapshot.opportunity_candidates.insert(0, candidate);
+    snapshot.opportunity_candidates.truncate(50);
 }
