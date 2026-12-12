@@ -31,7 +31,7 @@ mod tests {
     fn applies_fee_and_constant_product_price_impact() {
         assert_eq!(
             constant_product_amount_out(1_000, 10_000, 20_000, 30),
-            Some(197)
+            Some(1_813)
         );
     }
 
