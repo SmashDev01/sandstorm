@@ -2,15 +2,15 @@ mod api;
 mod metrics;
 mod transaction;
 
-use api::{record_transaction, serve, set_connected, AppState, DashboardSnapshot};
+use api::{record_opportunity, record_transaction, serve, set_connected, AppState, DashboardSnapshot};
 use futures_util::{SinkExt, StreamExt};
 use metrics::{summary_interval, PendingMetrics};
 use serde_json::{json, Value};
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
 use tokio::{select, sync::RwLock, time::interval};
 use tokio_tungstenite::{connect_async, tungstenite::Message};
 use tracing::{error, info, warn};
-use transaction::pending_transaction_hash;
+use opportunity::candidate_from_transaction;\nuse transaction::pending_transaction_hash;
 
 fn install_crypto_provider() {
     // Select Ring explicitly because multiple TLS providers may be compiled in.
@@ -84,7 +84,7 @@ async fn observe_pending_transactions(
 
     let mut metrics = PendingMetrics::default();
     let mut report_tick = interval(summary_interval());
-    let mut subscription_id: Option<String> = None;
+    let mut subscription_id: Option<String> = None;\n    let mut lookup_requests: HashMap<u64, String> = HashMap::new();\n    let mut next_request_id = 2_u64;
 
     loop {
         select! {
@@ -107,6 +107,17 @@ async fn observe_pending_transactions(
                                 continue;
                             }
                         }
+                        if let Some(request_id) = parsed.get("id").and_then(Value::as_u64) {
+                            if let Some(hash) = lookup_requests.remove(&request_id) {
+                                if let Some(input) = parsed.get("result").and_then(|tx| tx.get("input")).and_then(Value::as_str) {
+                                    if let Some(candidate) = candidate_from_transaction(&hash, input) {
+                                        info!(transaction_hash = %hash, protocol = %candidate.protocol_hint, selector = %candidate.selector, "swap activity candidate screened");
+                                        record_opportunity(&state, candidate).await;
+                                    }
+                                }
+                                continue;
+                            }
+                        }
                         if let Some(hash) = pending_transaction_hash(&parsed) {
                             let is_new = metrics.record(hash);
                             record_transaction(
@@ -120,6 +131,16 @@ async fn observe_pending_transactions(
                             .await;
                             if is_new {
                                 info!(transaction_hash = %hash, unique_seen = metrics.unique_count(), "pending transaction observed");
+                                let request_id = next_request_id;
+                                next_request_id = next_request_id.saturating_add(1);
+                                lookup_requests.insert(request_id, hash.to_owned());
+                                let lookup = json!({
+                                    "jsonrpc": "2.0",
+                                    "id": request_id,
+                                    "method": "eth_getTransactionByHash",
+                                    "params": [hash]
+                                });
+                                socket.send(Message::Text(lookup.to_string().into())).await?;
                             }
                         } else if let Some(err) = parsed.get("error") {
                             if parsed.get("id").and_then(Value::as_u64) == Some(1) {
