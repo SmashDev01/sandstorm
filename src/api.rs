@@ -1,5 +1,10 @@
 use crate::{opportunity::OpportunityCandidate, quote::constant_product_amount_out};
-use axum::{\n    extract::State,\n    http::StatusCode,\n    routing::{get, post},\n    Json, Router,\n};
+use axum::{
+    extract::State,
+    http::StatusCode,
+    routing::{get, post},
+    Json, Router,
+};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use tokio::sync::RwLock;
