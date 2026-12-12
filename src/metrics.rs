@@ -28,9 +28,7 @@ impl PendingMetrics {
     pub fn summary(&self) -> String {
         format!(
             "notifications={} unique={} duplicates={}",
-            self.total_notifications,
-            self.unique_transactions,
-            self.duplicate_notifications
+            self.total_notifications, self.unique_transactions, self.duplicate_notifications
         )
     }
 }
