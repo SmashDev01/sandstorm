@@ -125,3 +125,71 @@ async fn observe_pending_transactions(
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod observer_tests {
+    use super::*;
+    use tokio_tungstenite::accept_async;
+
+    #[tokio::test]
+    async fn observer_receives_pending_hash_and_updates_dashboard_state() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .unwrap();
+        let address = listener.local_addr().unwrap();
+        let hash = format!("0x{}", "a".repeat(64));
+
+        let provider_hash = hash.clone();
+        let provider = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut socket = accept_async(stream).await.unwrap();
+
+            let subscription_request = socket.next().await.unwrap().unwrap();
+            let request: Value =
+                serde_json::from_str(subscription_request.to_text().unwrap()).unwrap();
+            assert_eq!(request["method"], "eth_subscribe");
+            assert_eq!(request["params"][0], "newPendingTransactions");
+
+            socket
+                .send(Message::Text(
+                    json!({"jsonrpc":"2.0","id":1,"result":"0xsubscription"})
+                        .to_string()
+                        .into(),
+                ))
+                .await
+                .unwrap();
+            socket
+                .send(Message::Text(
+                    json!({
+                        "jsonrpc":"2.0",
+                        "method":"eth_subscription",
+                        "params":{
+                            "subscription":"0xsubscription",
+                            "result":provider_hash
+                        }
+                    })
+                    .to_string()
+                    .into(),
+                ))
+                .await
+                .unwrap();
+            socket.close(None).await.unwrap();
+        });
+
+        let state = AppState {
+            dashboard: Arc::new(RwLock::new(DashboardSnapshot::default())),
+        };
+        let endpoint = format!("ws://{address}");
+        observe_pending_transactions(&endpoint, state.clone())
+            .await
+            .unwrap();
+        provider.await.unwrap();
+
+        let snapshot = state.dashboard.read().await.clone();
+        assert!(!snapshot.connected);
+        assert_eq!(snapshot.total_notifications, 1);
+        assert_eq!(snapshot.unique_transactions, 1);
+        assert_eq!(snapshot.latest_transactions.len(), 1);
+        assert_eq!(snapshot.latest_transactions[0].hash, hash);
+    }
+}
