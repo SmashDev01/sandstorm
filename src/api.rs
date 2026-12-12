@@ -1,6 +1,6 @@
-use crate::opportunity::OpportunityCandidate;
-use axum::{extract::State, routing::get, Json, Router};
-use serde::Serialize;
+use crate::{opportunity::OpportunityCandidate, quote::constant_product_amount_out};
+use axum::{extract::State, http::StatusCode, routing::{get, post}, Json, Router};
+use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use tokio::sync::RwLock;
 use tower_http::services::ServeDir;
@@ -30,7 +30,7 @@ pub fn app(state: AppState) -> Router {
     Router::new()
         .route("/api/status", get(status))
         .route("/api/transactions", get(transactions))
-        .route("/api/opportunities", get(opportunities))
+        .route("/api/opportunities", get(opportunities))\n        .route("/api/quote", post(quote))
         .fallback_service(ServeDir::new("dashboard").append_index_html_on_directories(true))
         .with_state(state)
 }
@@ -45,7 +45,54 @@ pub async fn serve(
     Ok(())
 }
 
-async fn status(State(state): State<AppState>) -> Json<DashboardSnapshot> {
+
+#[derive(Deserialize)]
+struct QuoteRequest {
+    amount_in: String,
+    reserve_in: String,
+    reserve_out: String,
+    fee_bps: u16,
+}
+
+#[derive(Serialize)]
+struct QuoteResponse {
+    amount_out: String,
+    fee_bps: u16,
+    model: &'static str,
+}
+
+async fn quote(
+    Json(request): Json<QuoteRequest>,
+) -> Result<Json<QuoteResponse>, (StatusCode, String)> {
+    let parse_amount = |value: &str, field: &str| {
+        value.parse::<u128>().map_err(|_| {
+            (
+                StatusCode::BAD_REQUEST,
+                format!("{field} must be a non-negative integer string"),
+            )
+        })
+    };
+    let amount_in = parse_amount(&request.amount_in, "amount_in")?;
+    let reserve_in = parse_amount(&request.reserve_in, "reserve_in")?;
+    let reserve_out = parse_amount(&request.reserve_out, "reserve_out")?;
+    let amount_out = constant_product_amount_out(
+        amount_in,
+        reserve_in,
+        reserve_out,
+        request.fee_bps,
+    )
+    .ok_or((
+        StatusCode::BAD_REQUEST,
+        "Invalid quote inputs or arithmetic overflow".to_owned(),
+    ))?;
+
+    Ok(Json(QuoteResponse {
+        amount_out: amount_out.to_string(),
+        fee_bps: request.fee_bps,
+        model: "constant_product_v2",
+    }))
+}
+\nasync fn status(State(state): State<AppState>) -> Json<DashboardSnapshot> {
     Json(state.dashboard.read().await.clone())
 }
 
