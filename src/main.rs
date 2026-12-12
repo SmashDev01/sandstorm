@@ -14,7 +14,8 @@ use metrics::{summary_interval, PendingMetrics};
 use opportunity::candidate_from_transaction;
 use pool::{
     decode_pair_address, decode_reserves, decode_token_address, encode_get_pair,
-    encode_get_reserves, encode_token0, encode_token1, eth_call_request, PoolSnapshot, UNISWAP_V2_FACTORY,
+    encode_get_reserves, encode_token0, encode_token1, eth_call_request, PoolSnapshot,
+    UNISWAP_V2_FACTORY,
 };
 use serde_json::{json, Value};
 use std::{collections::HashMap, sync::Arc};
@@ -128,8 +129,7 @@ async fn discover_candidate_pools(
         };
         let pair_matches_path = (token0.eq_ignore_ascii_case(token_in)
             && token1.eq_ignore_ascii_case(token_out))
-            || (token0.eq_ignore_ascii_case(token_out)
-                && token1.eq_ignore_ascii_case(token_in));
+            || (token0.eq_ignore_ascii_case(token_out) && token1.eq_ignore_ascii_case(token_in));
         if !pair_matches_path {
             warn!(
                 transaction_hash,
