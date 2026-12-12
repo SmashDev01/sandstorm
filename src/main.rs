@@ -214,6 +214,23 @@ mod observer_tests {
                 ))
                 .await
                 .unwrap();
+
+            let lookup_request = socket.next().await.unwrap().unwrap();
+            let lookup: Value = serde_json::from_str(lookup_request.to_text().unwrap()).unwrap();
+            assert_eq!(lookup["method"], "eth_getTransactionByHash");
+            assert_eq!(lookup["params"][0], provider_hash);
+            socket
+                .send(Message::Text(
+                    json!({
+                        "jsonrpc":"2.0",
+                        "id":lookup["id"],
+                        "result":{"hash":provider_hash,"input":"0x38ed1739deadbeef"}
+                    })
+                    .to_string()
+                    .into(),
+                ))
+                .await
+                .unwrap();
             socket.close(None).await.unwrap();
         });
 
@@ -231,6 +248,6 @@ mod observer_tests {
         assert_eq!(snapshot.total_notifications, 1);
         assert_eq!(snapshot.unique_transactions, 1);
         assert_eq!(snapshot.latest_transactions.len(), 1);
-        assert_eq!(snapshot.latest_transactions[0].hash, hash);
+        assert_eq!(snapshot.latest_transactions[0].hash, hash);\n        assert_eq!(snapshot.opportunity_candidates.len(), 1);\n        assert_eq!(snapshot.opportunity_candidates[0].protocol_hint, "v2-compatible-router");
     }
 }
