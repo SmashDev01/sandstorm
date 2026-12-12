@@ -46,7 +46,7 @@ Railway automatically rebuilds and deploys when new commits are pushed to the co
 
 - `GET /api/status` — connection state and notification counters.
 - `GET /api/transactions` — the latest unique pending transaction hashes observed.
-- `GET /api/opportunities` — pending transactions whose calldata matches known swap-router selectors. These are screening candidates only, not verified arbitrage opportunities or profit estimates.
+- `GET /api/opportunities` — pending transactions whose calldata matches known swap-router selectors. These are screening candidates only, not verified arbitrage opportunities or profit estimates.\n- `POST /api/quote` — read-only constant-product AMM estimate. Send JSON with `amount_in`, `reserve_in`, and `reserve_out` as integer strings, plus `fee_bps` as an integer (for example, `30` for 0.30%). Returns `amount_out` as an integer string. This uses caller-supplied reserves; it does not fetch live pool state, account for token decimals, or guarantee execution.
 
 ## Safety boundary
 
