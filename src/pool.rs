@@ -46,6 +46,21 @@ pub fn decode_pair_address(result: &str) -> Option<Option<String>> {
     }
 }
 
+/// Builds pair.token0() calldata.
+pub fn encode_token0() -> String {
+    format!("0x{TOKEN0_SELECTOR}")
+}
+
+/// Builds pair.token1() calldata.
+pub fn encode_token1() -> String {
+    format!("0x{TOKEN1_SELECTOR}")
+}
+
+/// Decodes a non-zero token address returned by pair.token0() or pair.token1().
+pub fn decode_token_address(result: &str) -> Option<String> {
+    decode_pair_address(result).flatten()
+}
+
 /// Builds pair.getReserves() calldata.
 pub fn encode_get_reserves() -> String {
     format!("0x{GET_RESERVES_SELECTOR}")
@@ -82,7 +97,8 @@ pub fn orient_reserves(
 #[cfg(test)]
 mod tests {
     use super::{
-        decode_pair_address, decode_reserves, encode_get_pair, encode_get_reserves, orient_reserves,
+        decode_pair_address, decode_reserves, decode_token_address, encode_get_pair,
+        encode_get_reserves, encode_token0, encode_token1, orient_reserves,
     };
 
     fn address(value: u8) -> String {
@@ -112,13 +128,20 @@ mod tests {
     #[test]
     fn encodes_and_decodes_pair_reserves() {
         assert_eq!(encode_get_reserves(), "0x0902f1ac");
-        let result = format!(
-            "0x{}{}{}",
-            format!("{:064x}", 1000),
-            format!("{:064x}", 2000),
-            format!("{:064x}", 42)
-        );
+        let result = format!("0x{:064x}{:064x}{:064x}", 1000, 2000, 42);
         assert_eq!(decode_reserves(&result), Some((1000, 2000, 42)));
+    }
+
+    #[test]
+    fn encodes_and_decodes_pair_token_addresses() {
+        assert_eq!(encode_token0(), "0x0dfe1681");
+        assert_eq!(encode_token1(), "0xd21220a7");
+        let encoded = format!("0x{}{:040x}", "0".repeat(24), 456);
+        assert_eq!(decode_token_address(&encoded), Some(format!("0x{:040x}", 456)));
+        assert_eq!(
+            decode_token_address(&format!("0x{}", "0".repeat(64))),
+            None
+        );
     }
 
     #[test]
