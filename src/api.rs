@@ -24,19 +24,21 @@ pub struct ObservedTransaction {
     pub observed_at_unix_ms: u128,
 }
 
+pub fn app(state: AppState) -> Router {
+    Router::new()
+        .route("/api/status", get(status))
+        .route("/api/transactions", get(transactions))
+        .fallback_service(ServeDir::new("dashboard").append_index_html_on_directories(true))
+        .with_state(state)
+}
+
 pub async fn serve(
     state: AppState,
     port: u16,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    let app = Router::new()
-        .route("/api/status", get(status))
-        .route("/api/transactions", get(transactions))
-        .fallback_service(ServeDir::new("dashboard").append_index_html_on_directories(true))
-        .with_state(state);
-
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", port)).await?;
     tracing::info!(port, "Sandstorm dashboard/API listening");
-    axum::serve(listener, app).await?;
+    axum::serve(listener, app(state)).await?;
     Ok(())
 }
 
@@ -82,6 +84,8 @@ pub async fn record_transaction(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use axum::{body::{to_bytes, Body}, http::Request};
+    use tower::ServiceExt;
 
     fn test_state() -> AppState {
         AppState {
@@ -125,5 +129,38 @@ mod tests {
         assert_eq!(items.len(), 50);
         assert_eq!(items[0].hash, "0x54");
         assert_eq!(items[49].hash, "0x5");
+    }
+
+    #[tokio::test]
+    async fn status_http_route_returns_current_snapshot() {
+        let state = test_state();
+        set_connected(&state, true).await;
+        record_transaction(&state, "0xabc", true, 1, 1, 0).await;
+
+        let response = app(state)
+            .oneshot(Request::builder().uri("/api/status").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(response.status(), axum::http::StatusCode::OK);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(value["connected"], true);
+        assert_eq!(value["total_notifications"], 1);
+        assert_eq!(value["unique_transactions"], 1);
+    }
+
+    #[tokio::test]
+    async fn transactions_http_route_returns_observed_hashes() {
+        let state = test_state();
+        record_transaction(&state, "0xabc", true, 1, 1, 0).await;
+
+        let response = app(state)
+            .oneshot(Request::builder().uri("/api/transactions").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(response.status(), axum::http::StatusCode::OK);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(value[0]["hash"], "0xabc");
     }
 }
