@@ -51,7 +51,6 @@ pub async fn serve(
     Ok(())
 }
 
-
 #[derive(Deserialize)]
 struct QuoteRequest {
     amount_in: String,
@@ -81,16 +80,13 @@ async fn quote(
     let amount_in = parse_amount(&request.amount_in, "amount_in")?;
     let reserve_in = parse_amount(&request.reserve_in, "reserve_in")?;
     let reserve_out = parse_amount(&request.reserve_out, "reserve_out")?;
-    let amount_out = constant_product_amount_out(
-        amount_in,
-        reserve_in,
-        reserve_out,
-        request.fee_bps,
-    )
-    .ok_or((
-        StatusCode::BAD_REQUEST,
-        "Invalid quote inputs or arithmetic overflow".to_owned(),
-    ))?;
+    let amount_out =
+        constant_product_amount_out(amount_in, reserve_in, reserve_out, request.fee_bps).ok_or(
+            (
+                StatusCode::BAD_REQUEST,
+                "Invalid quote inputs or arithmetic overflow".to_owned(),
+            ),
+        )?;
 
     Ok(Json(QuoteResponse {
         amount_out: amount_out.to_string(),
