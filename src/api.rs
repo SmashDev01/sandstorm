@@ -9,7 +9,7 @@ pub struct AppState {
     pub dashboard: Arc<RwLock<DashboardSnapshot>>,
 }
 
-#[derive(Clone, Serialize)]
+#[derive(Clone, Default, Serialize)]
 pub struct DashboardSnapshot {
     pub connected: bool,
     pub total_notifications: u64,
