@@ -139,6 +139,17 @@ mod tests {
     }
 
     #[test]
+    fn builds_valid_eth_call_request_and_rejects_bad_inputs() {
+        let request = eth_call_request(7, &address(1), "0x0902f1ac").unwrap();
+        assert_eq!(request["id"], 7);
+        assert_eq!(request["method"], "eth_call");
+        assert_eq!(request["params"][0]["to"], address(1));
+        assert_eq!(request["params"][0]["data"], "0x0902f1ac");
+        assert!(eth_call_request(8, "bad", "0x0902f1ac").is_none());
+        assert!(eth_call_request(8, &address(1), "0xzz").is_none());
+    }
+
+    #[test]
     fn encodes_factory_get_pair_call() {
         let calldata = encode_get_pair(&address(1), &address(2)).unwrap();
         assert_eq!(&calldata[..10], "0xe6a43905");
