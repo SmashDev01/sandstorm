@@ -138,7 +138,6 @@ pub async fn record_transaction(
     }
 }
 
-
 pub async fn record_opportunity(state: &AppState, candidate: OpportunityCandidate) {
     let mut snapshot = state.dashboard.write().await;
     if snapshot
