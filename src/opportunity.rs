@@ -16,11 +16,13 @@ pub fn classify_swap_input(input: &str) -> Option<(&'static str, &'static str)> 
     let selector = input.get(..10)?.to_ascii_lowercase();
     match selector.as_str() {
         // Uniswap V2-compatible router methods.
-        "0x38ed1739" | "0x8803dbee" | "0x7ff36ab5" | "0x18cbafe5"
-        | "0x4a25d94a" | "0xfb3bdb41" => Some(("swap_activity", "v2-compatible-router")),
+        "0x38ed1739" | "0x8803dbee" | "0x7ff36ab5" | "0x18cbafe5" | "0x4a25d94a" | "0xfb3bdb41" => {
+            Some(("swap_activity", "v2-compatible-router"))
+        }
         // Uniswap V3 SwapRouter / SwapRouter02 methods.
-        "0x04e45aaf" | "0xb858183f" | "0x5023b4df" | "0x09b81346"
-        | "0xdb3e2198" | "0x414bf389" => Some(("swap_activity", "v3-compatible-router")),
+        "0x04e45aaf" | "0xb858183f" | "0x5023b4df" | "0x09b81346" | "0xdb3e2198" | "0x414bf389" => {
+            Some(("swap_activity", "v3-compatible-router"))
+        }
         _ => None,
     }
 }
@@ -46,8 +48,14 @@ mod tests {
 
     #[test]
     fn recognizes_common_v2_and_v3_swap_selectors() {
-        assert_eq!(classify_swap_input("0x38ed1739deadbeef"), Some(("swap_activity", "v2-compatible-router")));
-        assert_eq!(classify_swap_input("0x04e45aafdeadbeef"), Some(("swap_activity", "v3-compatible-router")));
+        assert_eq!(
+            classify_swap_input("0x38ed1739deadbeef"),
+            Some(("swap_activity", "v2-compatible-router"))
+        );
+        assert_eq!(
+            classify_swap_input("0x04e45aafdeadbeef"),
+            Some(("swap_activity", "v3-compatible-router"))
+        );
     }
 
     #[test]
@@ -58,7 +66,9 @@ mod tests {
 
     #[test]
     fn creates_screening_candidate_without_claiming_profitability() {
-        let candidate = candidate_from_transaction(&format!("0x{}", "a".repeat(64)), "0x38ed1739deadbeef").unwrap();
+        let candidate =
+            candidate_from_transaction(&format!("0x{}", "a".repeat(64)), "0x38ed1739deadbeef")
+                .unwrap();
         assert_eq!(candidate.classification, "swap_activity");
         assert_eq!(candidate.protocol_hint, "v2-compatible-router");
     }
