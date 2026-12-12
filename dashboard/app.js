@@ -61,3 +61,54 @@ window.SandstormDashboard = Object.freeze({
       : '<span class="pulse amber"></span> RPC DISCONNECTED';
   }
 });
+
+async function refreshTelemetry() {
+  try {
+    const [statusResponse, transactionsResponse] = await Promise.all([
+      fetch("/api/status", { cache: "no-store" }),
+      fetch("/api/transactions", { cache: "no-store" })
+    ]);
+    if (!statusResponse.ok || !transactionsResponse.ok) throw new Error("API unavailable");
+    const status = await statusResponse.json();
+    const transactions = await transactionsResponse.json();
+    document.getElementById("tx-count").textContent = Number(status.total_notifications).toLocaleString();
+    document.getElementById("unique-count").textContent = Number(status.unique_transactions).toLocaleString();
+    document.querySelector(".network-pill").innerHTML = status.connected
+      ? '<span class="pulse"></span> RPC CONNECTED'
+      : '<span class="pulse amber"></span> RPC DISCONNECTED';
+    document.querySelector(".health-badge").textContent = status.connected ? "● ONLINE" : "● OFFLINE";
+    document.querySelector(".health-list div:nth-child(1) b").textContent = status.connected ? "Connected" : "Disconnected";
+    document.querySelector(".health-list div:nth-child(2) b").textContent = status.connected ? "Streaming" : "Waiting";
+    document.querySelector(".notice p").textContent = status.connected
+      ? "Connected to the configured Ethereum WebSocket. Transaction counts and feed below are live observer telemetry."
+      : "Live chain data is not connected. The dashboard is waiting for an Ethereum WebSocket endpoint.";
+    document.querySelector(".demo-tag").textContent = status.connected ? "LIVE TELEMETRY" : "AWAITING DATA";
+    const tbody = document.getElementById("tx-feed");
+    const wasEmpty = tbody.querySelector(".empty-row");
+    if (transactions.length) {
+      tbody.replaceChildren();
+      for (const tx of transactions) {
+        const row = document.createElement("tr");
+        const hashCell = document.createElement("td");
+        hashCell.textContent = tx.hash.slice(0, 12) + "…" + tx.hash.slice(-8);
+        const typeCell = document.createElement("td");
+        typeCell.textContent = "Pending · unclassified";
+        const timeCell = document.createElement("td");
+        timeCell.textContent = new Date(Number(tx.observed_at_unix_ms)).toLocaleTimeString();
+        const statusCell = document.createElement("td");
+        statusCell.textContent = "Observed";
+        const actionCell = document.createElement("td");
+        actionCell.textContent = "—";
+        row.append(hashCell, typeCell, timeCell, statusCell, actionCell);
+        tbody.append(row);
+      }
+    } else if (!wasEmpty) {
+      tbody.innerHTML = '<tr class="empty-row"><td colspan="5"><div class="empty-state"><div class="empty-symbol">⌁</div><strong>No transactions observed</strong><span>Connect an Ethereum WebSocket endpoint to populate this feed.</span></div></td></tr>';
+    }
+    document.getElementById("feed-count").textContent = transactions.length + " EVENTS";
+  } catch (_) {
+    // Static preview mode remains usable when the API is not running.
+  }
+}
+refreshTelemetry();
+setInterval(refreshTelemetry, 3000);
