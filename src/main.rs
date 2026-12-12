@@ -38,9 +38,15 @@ async fn main() {
 
     match std::env::var("ETH_WS_URL") {
         Ok(endpoint) if !endpoint.trim().is_empty() => {
-            if let Err(err) = observe_pending_transactions(&endpoint, state).await {
-                error!(error = %err, "observer stopped");
-                std::process::exit(1);
+            loop {
+                if let Err(_err) = observe_pending_transactions(&endpoint, state.clone()).await {
+                    set_connected(&state, false).await;
+                    warn!("Ethereum WebSocket observer disconnected; retrying in 5 seconds");
+                } else {
+                    set_connected(&state, false).await;
+                    warn!("Ethereum WebSocket stream ended; retrying in 5 seconds");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(5)).await;
             }
         }
         _ => {
