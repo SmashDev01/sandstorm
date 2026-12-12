@@ -83,6 +83,7 @@ async function refreshTelemetry() {
       ? "Connected to the configured Ethereum WebSocket. Transaction counts and feed below are live observer telemetry."
       : "Live chain data is not connected. The dashboard is waiting for an Ethereum WebSocket endpoint.";
     document.querySelector(".demo-tag").textContent = status.connected ? "LIVE TELEMETRY" : "AWAITING DATA";
+    if (!paused) {
     const tbody = document.getElementById("tx-feed");
     const wasEmpty = tbody.querySelector(".empty-row");
     if (transactions.length) {
@@ -106,6 +107,7 @@ async function refreshTelemetry() {
       tbody.innerHTML = '<tr class="empty-row"><td colspan="5"><div class="empty-state"><div class="empty-symbol">⌁</div><strong>No transactions observed</strong><span>Connect an Ethereum WebSocket endpoint to populate this feed.</span></div></td></tr>';
     }
     document.getElementById("feed-count").textContent = transactions.length + " EVENTS";
+    }
   } catch (_) {
     // Static preview mode remains usable when the API is not running.
   }
