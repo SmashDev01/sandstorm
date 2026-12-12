@@ -1,6 +1,6 @@
 mod api;
 mod metrics;
-mod opportunity;
+mod opportunity;\nmod quote;
 mod transaction;
 
 use api::{
