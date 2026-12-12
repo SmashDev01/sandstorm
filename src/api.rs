@@ -61,7 +61,7 @@ pub async fn set_connected(state: &AppState, connected: bool) {
     state.dashboard.write().await.connected = connected;
 }
 
-pub async fn record_transaction(state: &AppState, hash: &str, total: u64, unique: u64, duplicates: u64) {
+pub async fn record_transaction(state: &AppState, hash: &str, is_new: bool, total: u64, unique: u64, duplicates: u64) {
     let mut snapshot = state.dashboard.write().await;
     snapshot.total_notifications = total;
     snapshot.unique_transactions = unique;
