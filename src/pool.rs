@@ -137,11 +137,11 @@ mod tests {
         assert_eq!(encode_token0(), "0x0dfe1681");
         assert_eq!(encode_token1(), "0xd21220a7");
         let encoded = format!("0x{}{:040x}", "0".repeat(24), 456);
-        assert_eq!(decode_token_address(&encoded), Some(format!("0x{:040x}", 456)));
         assert_eq!(
-            decode_token_address(&format!("0x{}", "0".repeat(64))),
-            None
+            decode_token_address(&encoded),
+            Some(format!("0x{:040x}", 456))
         );
+        assert_eq!(decode_token_address(&format!("0x{}", "0".repeat(64))), None);
     }
 
     #[test]
