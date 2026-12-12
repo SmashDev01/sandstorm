@@ -1,4 +1,4 @@
-use crate::{opportunity::OpportunityCandidate, quote::constant_product_amount_out};
+use crate::{opportunity::OpportunityCandidate, pool::PoolSnapshot, quote::constant_product_amount_out};
 use axum::{
     extract::State,
     http::StatusCode,
@@ -22,7 +22,7 @@ pub struct DashboardSnapshot {
     pub unique_transactions: u64,
     pub duplicate_notifications: u64,
     pub latest_transactions: Vec<ObservedTransaction>,
-    pub opportunity_candidates: Vec<OpportunityCandidate>,
+    pub opportunity_candidates: Vec<OpportunityCandidate>,\n    pub pools: Vec<PoolSnapshot>,
 }
 
 #[derive(Clone, Serialize)]
@@ -35,7 +35,7 @@ pub fn app(state: AppState) -> Router {
     Router::new()
         .route("/api/status", get(status))
         .route("/api/transactions", get(transactions))
-        .route("/api/opportunities", get(opportunities))
+        .route("/api/opportunities", get(opportunities))\n        .route("/api/pools", get(pools))
         .route("/api/quote", post(quote))
         .fallback_service(ServeDir::new("dashboard").append_index_html_on_directories(true))
         .with_state(state)
@@ -138,7 +138,7 @@ pub async fn record_transaction(
     }
 }
 
-pub async fn record_opportunity(state: &AppState, candidate: OpportunityCandidate) {
+pub async fn record_pool(state: &AppState, pool: PoolSnapshot) {\n    let mut snapshot = state.dashboard.write().await;\n    if snapshot.pools.iter().any(|item| item.transaction_hash == pool.transaction_hash && item.pair_address == pool.pair_address) {\n        return;\n    }\n    snapshot.pools.insert(0, pool);\n    snapshot.pools.truncate(50);\n}\n\npub async fn record_opportunity(state: &AppState, candidate: OpportunityCandidate) {
     let mut snapshot = state.dashboard.write().await;
     if snapshot
         .opportunity_candidates
