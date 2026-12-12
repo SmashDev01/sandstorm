@@ -24,8 +24,6 @@ pub struct ObservedTransaction {
     pub observed_at_unix_ms: u128,
 }
 
-
-
 pub async fn serve(
     state: AppState,
     port: u16,
