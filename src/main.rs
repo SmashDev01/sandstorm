@@ -13,12 +13,18 @@ use tracing::{error, info, warn};
 use transaction::pending_transaction_hash;
 
 #[tokio::main]
-async fn main() {
-    // Select the Ring provider explicitly; multiple TLS providers may be compiled in.
-    rustls::crypto::ring::default_provider()
+fn install_crypto_provider() {
+    // Select Ring explicitly because multiple TLS providers may be compiled in.
+    // Rustls currently deprecates this constructor while retaining it for Ring users.
+    #[allow(deprecated)]
+    let provider = rustls::crypto::ring::default_provider();
+    provider
         .install_default()
         .expect("failed to install the Rustls Ring CryptoProvider");
+}
 
+async fn main() {
+    install_crypto_provider();
     dotenvy::dotenv().ok();
     tracing_subscriber::fmt()
         .with_env_filter(
