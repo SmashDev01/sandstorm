@@ -58,7 +58,6 @@ async fn observe_pending_transactions(
     info!("connecting to Ethereum WebSocket endpoint in read-only mode");
     let (mut socket, response) = connect_async(endpoint).await?;
     info!(status = %response.status(), "WebSocket connected");
-    set_connected(&state, true).await;
 
     let subscription = json!({
         "jsonrpc": "2.0",
@@ -87,6 +86,7 @@ async fn observe_pending_transactions(
                         if let Some(id) = parsed.get("result").and_then(Value::as_str) {
                             if parsed.get("id").and_then(Value::as_u64) == Some(1) {
                                 subscription_id = Some(id.to_owned());
+                                set_connected(&state, true).await;
                                 info!(subscription = %id, "pending transaction subscription active");
                                 continue;
                             }
@@ -106,6 +106,9 @@ async fn observe_pending_transactions(
                                 info!(transaction_hash = %hash, unique_seen = metrics.unique_count(), "pending transaction observed");
                             }
                         } else if let Some(err) = parsed.get("error") {
+                            if parsed.get("id").and_then(Value::as_u64) == Some(1) {
+                                return Err(std::io::Error::other(format!("subscription rejected: {err}")).into());
+                            }
                             warn!(error = %err, "JSON-RPC returned an error");
                         }
                     }
