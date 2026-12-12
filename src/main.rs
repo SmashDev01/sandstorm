@@ -345,8 +345,7 @@ mod observer_tests {
 
             for step in 0..4 {
                 let message = socket.next().await.unwrap().unwrap();
-                let request: Value =
-                    serde_json::from_str(message.to_text().unwrap()).unwrap();
+                let request: Value = serde_json::from_str(message.to_text().unwrap()).unwrap();
                 assert_eq!(request["method"], "eth_call");
                 let id = request["id"].as_u64().unwrap();
                 let result = match step {
@@ -364,10 +363,7 @@ mod observer_tests {
                     }
                     _ => {
                         assert_eq!(request["params"][0]["to"], provider_pair);
-                        format!(
-                            "0x{:064x}{:064x}{:064x}",
-                            1_000_u64, 2_000_u64, 123_456_u64
-                        )
+                        format!("0x{:064x}{:064x}{:064x}", 1_000_u64, 2_000_u64, 123_456_u64)
                     }
                 };
                 socket
