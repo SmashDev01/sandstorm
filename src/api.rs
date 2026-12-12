@@ -30,7 +30,8 @@ pub fn app(state: AppState) -> Router {
     Router::new()
         .route("/api/status", get(status))
         .route("/api/transactions", get(transactions))
-        .route("/api/opportunities", get(opportunities))\n        .route("/api/quote", post(quote))
+        .route("/api/opportunities", get(opportunities))
+        .route("/api/quote", post(quote))
         .fallback_service(ServeDir::new("dashboard").append_index_html_on_directories(true))
         .with_state(state)
 }
@@ -92,7 +93,8 @@ async fn quote(
         model: "constant_product_v2",
     }))
 }
-\nasync fn status(State(state): State<AppState>) -> Json<DashboardSnapshot> {
+
+async fn status(State(state): State<AppState>) -> Json<DashboardSnapshot> {
     Json(state.dashboard.read().await.clone())
 }
 
