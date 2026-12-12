@@ -53,6 +53,10 @@ async fn transactions(State(state): State<AppState>) -> Json<Vec<ObservedTransac
     Json(state.dashboard.read().await.latest_transactions.clone())
 }
 
+async fn opportunities(State(state): State<AppState>) -> Json<Vec<OpportunityCandidate>> {
+    Json(state.dashboard.read().await.opportunity_candidates.clone())
+}
+
 pub async fn set_connected(state: &AppState, connected: bool) {
     state.dashboard.write().await.connected = connected;
 }
