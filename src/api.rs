@@ -111,6 +111,10 @@ async fn opportunities(State(state): State<AppState>) -> Json<Vec<OpportunityCan
     Json(state.dashboard.read().await.opportunity_candidates.clone())
 }
 
+async fn pools(State(state): State<AppState>) -> Json<Vec<PoolSnapshot>> {
+    Json(state.dashboard.read().await.pools.clone())
+}
+
 pub async fn set_connected(state: &AppState, connected: bool) {
     state.dashboard.write().await.connected = connected;
 }
