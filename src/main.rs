@@ -37,18 +37,12 @@ async fn main() {
     });
 
     match std::env::var("ETH_WS_URL") {
-        Ok(endpoint) if !endpoint.trim().is_empty() => {
-            loop {
-                if let Err(_err) = observe_pending_transactions(&endpoint, state.clone()).await {
-                    set_connected(&state, false).await;
-                    warn!("Ethereum WebSocket observer disconnected; retrying in 5 seconds");
-                } else {
-                    set_connected(&state, false).await;
-                    warn!("Ethereum WebSocket stream ended; retrying in 5 seconds");
-                }
-                tokio::time::sleep(std::time::Duration::from_secs(5)).await;
-            }
-        }
+        Ok(endpoint) if !endpoint.trim().is_empty() => loop {
+            let _ = observe_pending_transactions(&endpoint, state.clone()).await;
+            set_connected(&state, false).await;
+            warn!("Ethereum WebSocket observer stopped; retrying in 5 seconds");
+            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+        },
         _ => {
             warn!("ETH_WS_URL is not configured; dashboard API remains available in offline mode");
             info!("No network connection or transaction submission performed.");
