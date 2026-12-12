@@ -82,8 +82,7 @@ pub fn orient_reserves(
 #[cfg(test)]
 mod tests {
     use super::{
-        decode_pair_address, decode_reserves, encode_get_pair, encode_get_reserves,
-        orient_reserves,
+        decode_pair_address, decode_reserves, encode_get_pair, encode_get_reserves, orient_reserves,
     };
 
     fn address(value: u8) -> String {
@@ -104,13 +103,21 @@ mod tests {
             decode_pair_address(&existing),
             Some(Some(format!("0x{:040x}", 123)))
         );
-        assert_eq!(decode_pair_address(&format!("0x{}", "0".repeat(64))), Some(None));
+        assert_eq!(
+            decode_pair_address(&format!("0x{}", "0".repeat(64))),
+            Some(None)
+        );
     }
 
     #[test]
     fn encodes_and_decodes_pair_reserves() {
         assert_eq!(encode_get_reserves(), "0x0902f1ac");
-        let result = format!("0x{}{}{}", format!("{:064x}", 1000), format!("{:064x}", 2000), format!("{:064x}", 42));
+        let result = format!(
+            "0x{}{}{}",
+            format!("{:064x}", 1000),
+            format!("{:064x}", 2000),
+            format!("{:064x}", 42)
+        );
         assert_eq!(decode_reserves(&result), Some((1000, 2000, 42)));
     }
 
