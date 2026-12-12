@@ -138,6 +138,20 @@ pub async fn record_transaction(
     }
 }
 
+
+pub async fn record_opportunity(state: &AppState, candidate: OpportunityCandidate) {
+    let mut snapshot = state.dashboard.write().await;
+    if snapshot
+        .opportunity_candidates
+        .iter()
+        .any(|item| item.hash == candidate.hash)
+    {
+        return;
+    }
+    snapshot.opportunity_candidates.insert(0, candidate);
+    snapshot.opportunity_candidates.truncate(50);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -273,17 +287,4 @@ mod tests {
         let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(value[0]["hash"], "0xabc");
     }
-}
-
-pub async fn record_opportunity(state: &AppState, candidate: OpportunityCandidate) {
-    let mut snapshot = state.dashboard.write().await;
-    if snapshot
-        .opportunity_candidates
-        .iter()
-        .any(|item| item.hash == candidate.hash)
-    {
-        return;
-    }
-    snapshot.opportunity_candidates.insert(0, candidate);
-    snapshot.opportunity_candidates.truncate(50);
 }
