@@ -6,15 +6,16 @@ mod quote;
 mod transaction;
 
 use api::{
-    record_opportunity, record_transaction, serve, set_connected, AppState, DashboardSnapshot,
+    record_opportunity, record_pool, record_transaction, serve, set_connected, AppState, DashboardSnapshot,
 };
+use pool::{decode_pair_address, decode_reserves, decode_token_address, encode_get_pair, encode_get_reserves, encode_token0, eth_call_request, PoolSnapshot, UNISWAP_V2_FACTORY};
 use futures_util::{SinkExt, StreamExt};
 use metrics::{summary_interval, PendingMetrics};
 use opportunity::candidate_from_transaction;
 use serde_json::{json, Value};
 use std::{collections::HashMap, sync::Arc};
-use tokio::{select, sync::RwLock, time::interval};
-use tokio_tungstenite::{connect_async, tungstenite::Message};
+use tokio::{io::{AsyncRead, AsyncWrite}, select, sync::{RwLock, Semaphore}, time::interval};
+use tokio_tungstenite::{connect_async, tungstenite::Message, WebSocketStream};
 use tracing::{error, info, warn};
 use transaction::pending_transaction_hash;
 
@@ -53,9 +54,10 @@ async fn main() {
         }
     });
 
+    let pool_slots = Arc::new(Semaphore::new(2));
     match std::env::var("ETH_WS_URL") {
         Ok(endpoint) if !endpoint.trim().is_empty() => loop {
-            if let Err(err) = observe_pending_transactions(&endpoint, state.clone()).await {
+            if let Err(err) = observe_pending_transactions(&endpoint, state.clone(), pool_slots.clone()).await {
                 error!(error = %err, "Ethereum WebSocket observer failed");
             }
             set_connected(&state, false).await;
@@ -70,9 +72,80 @@ async fn main() {
     }
 }
 
+/// Uses a separate read-only WebSocket session to resolve each adjacent token
+/// pair through the canonical Uniswap V2 factory and read its live reserves.
+async fn discover_candidate_pools(
+    endpoint: &str,
+    state: &AppState,
+    transaction_hash: &str,
+    token_path: &[String],
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    if token_path.len() < 2 || token_path.len() > 10 { return Ok(()); }
+    let (mut socket, _) = connect_async(endpoint).await?;
+    let mut request_id = 1_u64;
+    for pair_tokens in token_path.windows(2) {
+        let token_in = &pair_tokens[0];
+        let token_out = &pair_tokens[1];
+        let calldata = encode_get_pair(token_in, token_out)
+            .ok_or_else(|| std::io::Error::other("invalid token address in swap path"))?;
+        let result = eth_call(&mut socket, request_id, UNISWAP_V2_FACTORY, &calldata).await?;
+        request_id += 1;
+        let Some(pair_address) = decode_pair_address(&result).flatten() else { continue; };
+        let token0_call = eth_call(&mut socket, request_id, &pair_address, &encode_token0()).await?;
+        request_id += 1;
+        let reserves_call = eth_call(&mut socket, request_id, &pair_address, &encode_get_reserves()).await?;
+        request_id += 1;
+        let Some(token0) = decode_token_address(&token0_call) else { continue; };
+        let Some((reserve0, reserve1, reserve_timestamp)) = decode_reserves(&reserves_call) else { continue; };
+        record_pool(state, PoolSnapshot {
+            transaction_hash: transaction_hash.to_owned(),
+            token_in: token_in.clone(),
+            token_out: token_out.clone(),
+            pair_address,
+            token0,
+            reserve0: reserve0.to_string(),
+            reserve1: reserve1.to_string(),
+            reserve_timestamp,
+        }).await;
+    }
+    Ok(())
+}
+
+async fn eth_call<S>(
+    socket: &mut WebSocketStream<S>,
+    id: u64,
+    to: &str,
+    data: &str,
+) -> Result<String, Box<dyn std::error::Error + Send + Sync>>
+where S: AsyncRead + AsyncWrite + Unpin {
+    let request = eth_call_request(id, to, data)
+        .ok_or_else(|| std::io::Error::other("invalid eth_call request"))?;
+    socket.send(Message::Text(request.to_string().into())).await?;
+    loop {
+        let Some(message) = socket.next().await else {
+            return Err(std::io::Error::other("pool RPC WebSocket closed").into());
+        };
+        match message? {
+            Message::Text(text) => {
+                let response: Value = serde_json::from_str(&text)?;
+                if response.get("id").and_then(Value::as_u64) != Some(id) { continue; }
+                if let Some(error) = response.get("error") {
+                    return Err(std::io::Error::other(format!("eth_call failed: {error}")).into());
+                }
+                let result = response.get("result").and_then(Value::as_str)
+                    .ok_or_else(|| std::io::Error::other("eth_call response missing result"))?;
+                return Ok(result.to_owned());
+            }
+            Message::Ping(payload) => socket.send(Message::Pong(payload)).await?,
+            Message::Close(_) => return Err(std::io::Error::other("pool RPC WebSocket closed").into()),
+            _ => {}
+        }
+    }
+}
 async fn observe_pending_transactions(
     endpoint: &str,
     state: AppState,
+    pool_slots: Arc<Semaphore>,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     info!("connecting to Ethereum WebSocket endpoint in read-only mode");
     let (mut socket, response) = connect_async(endpoint).await?;
@@ -121,7 +194,20 @@ async fn observe_pending_transactions(
                                     let transaction_value = parsed.get("result").and_then(|tx| tx.get("value")).and_then(Value::as_str);
                                     if let Some(candidate) = candidate_from_transaction(&hash, input, transaction_value) {
                                         info!(transaction_hash = %hash, protocol = %candidate.protocol_hint, selector = %candidate.selector, "swap activity candidate screened");
-                                        record_opportunity(&state, candidate).await;
+                                        record_opportunity(&state, candidate.clone()).await;
+                                        if let Some(decoded) = candidate.decoded_swap {
+                                            let path = decoded.token_path;
+                                            let endpoint = endpoint.to_owned();
+                                            let state = state.clone();
+                                            let slots = pool_slots.clone();
+                                            let transaction_hash = candidate.hash;
+                                            tokio::spawn(async move {
+                                                let Ok(_permit) = slots.acquire_owned().await else { return; };
+                                                if let Err(err) = discover_candidate_pools(&endpoint, &state, &transaction_hash, &path).await {
+                                                    warn!(transaction_hash = %transaction_hash, error = %err, "read-only pool lookup failed");
+                                                }
+                                            });
+                                        }
                                     }
                                 }
                                 continue;
@@ -247,7 +333,7 @@ mod observer_tests {
             dashboard: Arc::new(RwLock::new(DashboardSnapshot::default())),
         };
         let endpoint = format!("ws://{address}");
-        observe_pending_transactions(&endpoint, state.clone())
+        observe_pending_transactions(&endpoint, state.clone(), Arc::new(Semaphore::new(1)))
             .await
             .unwrap();
         provider.await.unwrap();
