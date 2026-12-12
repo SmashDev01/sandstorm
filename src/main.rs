@@ -116,7 +116,8 @@ async fn observe_pending_transactions(
                         if let Some(request_id) = parsed.get("id").and_then(Value::as_u64) {
                             if let Some(hash) = lookup_requests.remove(&request_id) {
                                 if let Some(input) = parsed.get("result").and_then(|tx| tx.get("input")).and_then(Value::as_str) {
-                                    if let Some(candidate) = candidate_from_transaction(&hash, input) {
+                                    let transaction_value = parsed.get("result").and_then(|tx| tx.get("value")).and_then(Value::as_str);
+                                    if let Some(candidate) = candidate_from_transaction(&hash, input, transaction_value) {
                                         info!(transaction_hash = %hash, protocol = %candidate.protocol_hint, selector = %candidate.selector, "swap activity candidate screened");
                                         record_opportunity(&state, candidate).await;
                                     }
