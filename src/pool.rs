@@ -14,6 +14,7 @@ pub struct PoolSnapshot {
 }
 
 /// Builds a JSON-RPC eth_call request for the supplied contract and calldata.
+#[allow(clippy::manual_is_multiple_of)]
 pub fn eth_call_request(id: u64, to: &str, data: &str) -> Option<serde_json::Value> {
     let address = normalize_address(to)?;
     if !data.starts_with("0x")
