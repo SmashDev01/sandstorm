@@ -187,7 +187,11 @@ mod tests {
 
 pub async fn record_opportunity(state: &AppState, candidate: OpportunityCandidate) {
     let mut snapshot = state.dashboard.write().await;
-    if snapshot.opportunity_candidates.iter().any(|item| item.hash == candidate.hash) {
+    if snapshot
+        .opportunity_candidates
+        .iter()
+        .any(|item| item.hash == candidate.hash)
+    {
         return;
     }
     snapshot.opportunity_candidates.insert(0, candidate);
