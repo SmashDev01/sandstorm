@@ -14,7 +14,7 @@ use metrics::{summary_interval, PendingMetrics};
 use opportunity::candidate_from_transaction;
 use pool::{
     decode_pair_address, decode_reserves, decode_token_address, encode_get_pair,
-    encode_get_reserves, encode_token0, eth_call_request, PoolSnapshot, UNISWAP_V2_FACTORY,
+    encode_get_reserves, encode_token0, encode_token1, eth_call_request, PoolSnapshot, UNISWAP_V2_FACTORY,
 };
 use serde_json::{json, Value};
 use std::{collections::HashMap, sync::Arc};
@@ -109,6 +109,9 @@ async fn discover_candidate_pools(
         let token0_call =
             eth_call(&mut socket, request_id, &pair_address, &encode_token0()).await?;
         request_id += 1;
+        let token1_call =
+            eth_call(&mut socket, request_id, &pair_address, &encode_token1()).await?;
+        request_id += 1;
         let reserves_call = eth_call(
             &mut socket,
             request_id,
@@ -120,6 +123,23 @@ async fn discover_candidate_pools(
         let Some(token0) = decode_token_address(&token0_call) else {
             continue;
         };
+        let Some(token1) = decode_token_address(&token1_call) else {
+            continue;
+        };
+        let pair_matches_path = (token0.eq_ignore_ascii_case(token_in)
+            && token1.eq_ignore_ascii_case(token_out))
+            || (token0.eq_ignore_ascii_case(token_out)
+                && token1.eq_ignore_ascii_case(token_in));
+        if !pair_matches_path {
+            warn!(
+                transaction_hash,
+                pair_address,
+                token_in,
+                token_out,
+                "factory pair token metadata did not match requested swap path; skipping snapshot"
+            );
+            continue;
+        }
         let Some((reserve0, reserve1, reserve_timestamp)) = decode_reserves(&reserves_call) else {
             continue;
         };
