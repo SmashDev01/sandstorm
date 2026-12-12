@@ -64,13 +64,15 @@ window.SandstormDashboard = Object.freeze({
 
 async function refreshTelemetry() {
   try {
-    const [statusResponse, transactionsResponse] = await Promise.all([
+    const [statusResponse, transactionsResponse, poolsResponse] = await Promise.all([
       fetch("/api/status", { cache: "no-store" }),
-      fetch("/api/transactions", { cache: "no-store" })
+      fetch("/api/transactions", { cache: "no-store" }),
+      fetch("/api/pools", { cache: "no-store" })
     ]);
-    if (!statusResponse.ok || !transactionsResponse.ok) throw new Error("API unavailable");
+    if (!statusResponse.ok || !transactionsResponse.ok || !poolsResponse.ok) throw new Error("API unavailable");
     const status = await statusResponse.json();
     const transactions = await transactionsResponse.json();
+    const pools = await poolsResponse.json();
     document.getElementById("tx-count").textContent = Number(status.total_notifications).toLocaleString();
     document.getElementById("unique-count").textContent = Number(status.unique_transactions).toLocaleString();
     document.querySelector(".network-pill").innerHTML = status.connected
@@ -83,6 +85,31 @@ async function refreshTelemetry() {
       ? "Connected to the configured Ethereum WebSocket. Transaction counts and feed below are live observer telemetry."
       : "Live chain data is not connected. The dashboard is waiting for an Ethereum WebSocket endpoint.";
     document.querySelector(".demo-tag").textContent = status.connected ? "LIVE TELEMETRY" : "AWAITING DATA";
+    const poolBody = document.getElementById("pool-feed");
+    if (poolBody) {
+      document.getElementById("pool-count").textContent = pools.length + " POOLS";
+      if (pools.length) {
+        poolBody.replaceChildren();
+        for (const pool of pools) {
+          const row = document.createElement("tr");
+          const pairCell = document.createElement("td");
+          pairCell.className = "hash-cell";
+          pairCell.textContent = pool.pair_address.slice(0, 10) + "…" + pool.pair_address.slice(-6);
+          const pathCell = document.createElement("td");
+          pathCell.textContent = pool.token_in.slice(0, 8) + "… → " + pool.token_out.slice(0, 8) + "…";
+          const reserve0Cell = document.createElement("td");
+          reserve0Cell.textContent = pool.reserve0;
+          const reserve1Cell = document.createElement("td");
+          reserve1Cell.textContent = pool.reserve1;
+          const timeCell = document.createElement("td");
+          timeCell.textContent = String(pool.reserve_timestamp);
+          row.append(pairCell, pathCell, reserve0Cell, reserve1Cell, timeCell);
+          poolBody.append(row);
+        }
+      } else {
+        poolBody.innerHTML = '<tr class="empty-row"><td colspan="5"><div class="empty-state"><div class="empty-symbol">◉</div><strong>No pools discovered yet</strong><span>Verified pool reads appear here after a supported V2 swap is decoded.</span></div></td></tr>';
+      }
+    }
     if (!paused) {
       const tbody = document.getElementById("tx-feed");
       const wasEmpty = tbody.querySelector(".empty-row");
