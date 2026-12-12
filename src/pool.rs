@@ -1,0 +1,122 @@
+/// Read-only ABI helpers for discovering Uniswap V2 pools on Ethereum mainnet.
+///
+/// These helpers only encode/decode eth_call payloads. They do not submit
+/// transactions and do not assume that a pair exists until the factory says so.
+pub const UNISWAP_V2_FACTORY: &str = "0x5c69bee701ef814a2b6a3edd4b1652cb9cc5aa6f";
+const GET_PAIR_SELECTOR: &str = "e6a43905";
+const GET_RESERVES_SELECTOR: &str = "0902f1ac";
+const TOKEN0_SELECTOR: &str = "0dfe1681";
+const TOKEN1_SELECTOR: &str = "d21220a7";
+
+fn normalize_address(address: &str) -> Option<String> {
+    let raw = address.strip_prefix("0x").unwrap_or(address);
+    if raw.len() != 40 || !raw.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return None;
+    }
+    Some(raw.to_ascii_lowercase())
+}
+
+fn encode_address_word(address: &str) -> Option<String> {
+    Some(format!("{}{}", "0".repeat(24), normalize_address(address)?))
+}
+
+/// Builds factory.getPair(tokenA, tokenB) calldata.
+pub fn encode_get_pair(token_a: &str, token_b: &str) -> Option<String> {
+    Some(format!(
+        "0x{GET_PAIR_SELECTOR}{}{}",
+        encode_address_word(token_a)?,
+        encode_address_word(token_b)?
+    ))
+}
+
+/// Decodes the address returned by factory.getPair. A zero address means no pair.
+pub fn decode_pair_address(result: &str) -> Option<Option<String>> {
+    let raw = result.strip_prefix("0x")?;
+    if raw.len() != 64 || !raw.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return None;
+    }
+    if raw[..24].bytes().any(|byte| byte != b'0') {
+        return None;
+    }
+    let address = raw[24..].to_ascii_lowercase();
+    if address.bytes().all(|byte| byte == b'0') {
+        Some(None)
+    } else {
+        Some(Some(format!("0x{address}")))
+    }
+}
+
+/// Builds pair.getReserves() calldata.
+pub fn encode_get_reserves() -> String {
+    format!("0x{GET_RESERVES_SELECTOR}")
+}
+
+/// Decodes reserve0, reserve1, and the last block timestamp from getReserves().
+pub fn decode_reserves(result: &str) -> Option<(u128, u128, u32)> {
+    let raw = result.strip_prefix("0x")?;
+    if raw.len() != 192 || !raw.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return None;
+    }
+    let reserve0 = u128::from_str_radix(&raw[32..64], 16).ok()?;
+    let reserve1 = u128::from_str_radix(&raw[96..128], 16).ok()?;
+    let timestamp = u32::from_str_radix(&raw[160..192], 16).ok()?;
+    Some((reserve0, reserve1, timestamp))
+}
+
+/// Selects the reserve orientation for a requested token direction.
+pub fn orient_reserves(
+    token_in: &str,
+    token0: &str,
+    reserve0: u128,
+    reserve1: u128,
+) -> Option<(u128, u128)> {
+    let input = normalize_address(token_in)?;
+    let first = normalize_address(token0)?;
+    if input == first {
+        Some((reserve0, reserve1))
+    } else {
+        Some((reserve1, reserve0))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        decode_pair_address, decode_reserves, encode_get_pair, encode_get_reserves,
+        orient_reserves,
+    };
+
+    fn address(value: u8) -> String {
+        format!("0x{:040x}", value)
+    }
+
+    #[test]
+    fn encodes_factory_get_pair_call() {
+        let calldata = encode_get_pair(&address(1), &address(2)).unwrap();
+        assert_eq!(&calldata[..10], "0xe6a43905");
+        assert_eq!(calldata.len(), 2 + 8 + 64 * 2);
+    }
+
+    #[test]
+    fn decodes_existing_and_missing_pair_addresses() {
+        let existing = format!("0x{}{:040x}", "0".repeat(24), 123);
+        assert_eq!(
+            decode_pair_address(&existing),
+            Some(Some(format!("0x{:040x}", 123)))
+        );
+        assert_eq!(decode_pair_address(&format!("0x{}", "0".repeat(64))), Some(None));
+    }
+
+    #[test]
+    fn encodes_and_decodes_pair_reserves() {
+        assert_eq!(encode_get_reserves(), "0x0902f1ac");
+        let result = format!("0x{}{}{}", format!("{:064x}", 1000), format!("{:064x}", 2000), format!("{:064x}", 42));
+        assert_eq!(decode_reserves(&result), Some((1000, 2000, 42)));
+    }
+
+    #[test]
+    fn orients_reserves_for_input_token() {
+        assert_eq!(orient_reserves(&address(1), &address(1), 10, 20), Some((10, 20)));
+        assert_eq!(orient_reserves(&address(2), &address(1), 10, 20), Some((20, 10)));
+    }
+}
