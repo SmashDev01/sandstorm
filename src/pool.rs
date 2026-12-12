@@ -1,3 +1,36 @@
+use serde::Serialize;
+
+/// A verified on-chain Uniswap V2 pair snapshot. Reserve values remain raw token units.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct PoolSnapshot {
+    pub transaction_hash: String,
+    pub token_in: String,
+    pub token_out: String,
+    pub pair_address: String,
+    pub token0: String,
+    pub reserve0: String,
+    pub reserve1: String,
+    pub reserve_timestamp: u32,
+}
+
+/// Builds a JSON-RPC eth_call request for the supplied contract and calldata.
+pub fn eth_call_request(id: u64, to: &str, data: &str) -> Option<serde_json::Value> {
+    let address = normalize_address(to)?;
+    if !data.starts_with("0x")
+        || data.len() < 10
+        || !data[2..].bytes().all(|byte| byte.is_ascii_hexdigit())
+        || data.len() % 2 != 0
+    {
+        return None;
+    }
+    Some(serde_json::json!({
+        "jsonrpc": "2.0",
+        "id": id,
+        "method": "eth_call",
+        "params": [{"to": format!("0x{address}"), "data": data}, "latest"]
+    }))
+}
+
 /// Read-only ABI helpers for discovering Uniswap V2 pools on Ethereum mainnet.
 ///
 /// These helpers only encode/decode eth_call payloads. They do not submit
@@ -97,7 +130,7 @@ pub fn orient_reserves(
 #[cfg(test)]
 mod tests {
     use super::{
-        decode_pair_address, decode_reserves, decode_token_address, encode_get_pair,
+        decode_pair_address, decode_reserves, decode_token_address, encode_get_pair, eth_call_request,
         encode_get_reserves, encode_token0, encode_token1, orient_reserves,
     };
 
