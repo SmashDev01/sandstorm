@@ -87,7 +87,7 @@ async fn observe_pending_transactions(
                         if let Some(hash) = pending_transaction_hash(&parsed) {
                             let is_new = metrics.record(hash);
                             if is_new {
-                                record_transaction(&state, hash, metrics.total_notifications, metrics.unique_transactions, metrics.duplicate_notifications).await;
+                                record_transaction(&state, hash, is_new, metrics.total_notifications, metrics.unique_transactions, metrics.duplicate_notifications).await;
                                 info!(transaction_hash = %hash, unique_seen = metrics.unique_count(), "pending transaction observed");
                             }
                         } else if let Some(err) = parsed.get("error") {
