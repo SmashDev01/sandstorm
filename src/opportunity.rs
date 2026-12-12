@@ -6,6 +6,7 @@ pub struct DecodedSwap {
     pub amount_specified: String,
     pub amount_limit: Option<String>,
     pub amount_semantics: String,
+    pub transaction_value: Option<String>,
     pub token_path: Vec<String>,
 }
 
@@ -65,7 +66,7 @@ fn uint_string(bytes: &[u8], index: usize) -> Option<String> {
     Some(format!("0x{}", value[first_nonzero..].iter().map(|byte| format!("{byte:02x}")).collect::<String>()))
 }
 
-fn decode_v2_swap(input: &str, selector: &str) -> Option<DecodedSwap> {
+fn decode_v2_swap(input: &str, selector: &str, transaction_value: Option<&str>) -> Option<DecodedSwap> {
     let (method, path_word, semantics) = v2_method(selector)?;
     let calldata = hex_bytes(input)?;
     let args = calldata.get(4..)?;
@@ -96,17 +97,27 @@ fn decode_v2_swap(input: &str, selector: &str) -> Option<DecodedSwap> {
         token_path.push(format!("0x{}", chunk[12..].iter().map(|byte| format!("{byte:02x}")).collect::<String>()));
     }
 
-    let amount_limit = if path_word == 1 {
-        None
-    } else {
-        Some(uint_string(args, 1)?)
+    let (amount_specified, amount_limit) = match selector {
+        "0x7ff36ab5" => (
+            transaction_value?.to_owned(),
+            Some(uint_string(args, 0)?),
+        ),
+        "0xfb3bdb41" => (
+            uint_string(args, 0)?,
+            Some(transaction_value?.to_owned()),
+        ),
+        _ => (
+            uint_string(args, 0)?,
+            Some(uint_string(args, 1)?),
+        ),
     };
 
     Some(DecodedSwap {
         method: method.to_owned(),
-        amount_specified: uint_string(args, 0)?,
+        amount_specified,
         amount_limit,
         amount_semantics: semantics.to_owned(),
+        transaction_value: transaction_value.map(str::to_owned),
         token_path,
     })
 }
@@ -126,7 +137,7 @@ pub fn classify_swap_input(input: &str) -> Option<(&'static str, &'static str)> 
     }
 }
 
-pub fn candidate_from_transaction(hash: &str, input: &str) -> Option<OpportunityCandidate> {
+pub fn candidate_from_transaction(hash: &str, input: &str, transaction_value: Option<&str>) -> Option<OpportunityCandidate> {
     let (classification, protocol_hint) = classify_swap_input(input)?;
     let selector = input.get(..10)?.to_ascii_lowercase();
     Some(OpportunityCandidate {
@@ -138,7 +149,7 @@ pub fn candidate_from_transaction(hash: &str, input: &str) -> Option<Opportunity
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
             .as_millis(),
-        decoded_swap: decode_v2_swap(input, &selector),
+        decoded_swap: decode_v2_swap(input, &selector, transaction_value),
     })
 }
 
@@ -180,7 +191,7 @@ mod tests {
             address(1), address(2)
         );
         let input = format!("0x38ed1739{args}");
-        let decoded = decode_v2_swap(&input, "0x38ed1739").unwrap();
+        let decoded = decode_v2_swap(&input, "0x38ed1739", None).unwrap();
         assert_eq!(decoded.method, "swapExactTokensForTokens");
         assert_eq!(decoded.amount_semantics, "exact_input");
         assert_eq!(decoded.token_path, vec![
@@ -190,9 +201,19 @@ mod tests {
     }
 
     #[test]
+    fn decodes_eth_input_using_transaction_value_and_minimum_output() {
+        let args = format!("{}{}{}{}{}{}{}", word(90), word(128), word(0), word(0), word(2), address(1), address(2));
+        let input = format!("0x7ff36ab5{args}");
+        let decoded = decode_v2_swap(&input, "0x7ff36ab5", Some("0xde0b6b3a7640000")).unwrap();
+        assert_eq!(decoded.amount_specified, "0xde0b6b3a7640000");
+        assert_eq!(decoded.amount_limit.as_deref(), Some("0x5a"));
+        assert_eq!(decoded.amount_semantics, "exact_input");
+    }
+
+    #[test]
     fn creates_screening_candidate_without_claiming_profitability() {
         let candidate =
-            candidate_from_transaction(&format!("0x{}", "a".repeat(64)), "0x38ed1739deadbeef")
+            candidate_from_transaction(&format!("0x{}", "a".repeat(64)), "0x38ed1739deadbeef", None)
                 .unwrap();
         assert_eq!(candidate.classification, "swap_activity");
         assert_eq!(candidate.protocol_hint, "v2-compatible-router");
