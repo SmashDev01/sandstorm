@@ -28,7 +28,9 @@ async fn main() {
     }
 }
 
-async fn observe_pending_transactions(endpoint: &str) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+async fn observe_pending_transactions(
+    endpoint: &str,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     info!("connecting to Ethereum WebSocket endpoint in read-only mode");
     let (mut socket, response) = connect_async(endpoint).await?;
     info!(status = %response.status(), "WebSocket connected");
@@ -39,7 +41,9 @@ async fn observe_pending_transactions(endpoint: &str) -> Result<(), Box<dyn std:
         "method": "eth_subscribe",
         "params": ["newPendingTransactions"]
     });
-    socket.send(Message::Text(subscription.to_string().into())).await?;
+    socket
+        .send(Message::Text(subscription.to_string().into()))
+        .await?;
 
     let mut subscription_id: Option<String> = None;
     while let Some(message) = socket.next().await {
@@ -63,7 +67,10 @@ async fn observe_pending_transactions(endpoint: &str) -> Result<(), Box<dyn std:
 
                 if parsed.get("method").and_then(Value::as_str) == Some("eth_subscription") {
                     let params = &parsed["params"];
-                    let tx_hash = params.get("result").and_then(Value::as_str).unwrap_or("unknown");
+                    let tx_hash = params
+                        .get("result")
+                        .and_then(Value::as_str)
+                        .unwrap_or("unknown");
                     info!(transaction_hash = %tx_hash, "pending transaction observed");
                 } else if let Some(err) = parsed.get("error") {
                     warn!(error = %err, "JSON-RPC returned an error");
