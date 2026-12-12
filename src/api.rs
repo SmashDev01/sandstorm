@@ -151,6 +151,46 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn quote_http_route_returns_constant_product_estimate() {
+        let response = app(test_state())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/quote")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        r#"{"amount_in":"1000","reserve_in":"10000","reserve_out":"20000","fee_bps":30}"#,
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), axum::http::StatusCode::OK);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(value["amount_out"], "197");
+        assert_eq!(value["model"], "constant_product_v2");
+    }
+
+    #[tokio::test]
+    async fn quote_http_route_rejects_invalid_amounts() {
+        let response = app(test_state())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/quote")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        r#"{"amount_in":"not-a-number","reserve_in":"10000","reserve_out":"20000","fee_bps":30}"#,
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), axum::http::StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
     async fn status_starts_offline_with_zeroed_counters() {
         let state = test_state();
         let Json(snapshot) = status(State(state)).await;
