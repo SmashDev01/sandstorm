@@ -133,9 +133,7 @@ mod observer_tests {
 
     #[tokio::test]
     async fn observer_receives_pending_hash_and_updates_dashboard_state() {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-            .await
-            .unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let hash = format!("0x{}", "a".repeat(64));
 
