@@ -12,7 +12,6 @@ use tokio_tungstenite::{connect_async, tungstenite::Message};
 use tracing::{error, info, warn};
 use transaction::pending_transaction_hash;
 
-#[tokio::main]
 fn install_crypto_provider() {
     // Select Ring explicitly because multiple TLS providers may be compiled in.
     // Rustls currently deprecates this constructor while retaining it for Ring users.
@@ -23,6 +22,7 @@ fn install_crypto_provider() {
         .expect("failed to install the Rustls Ring CryptoProvider");
 }
 
+#[tokio::main]
 async fn main() {
     install_crypto_provider();
     dotenvy::dotenv().ok();
