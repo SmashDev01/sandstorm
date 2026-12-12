@@ -84,29 +84,29 @@ async function refreshTelemetry() {
       : "Live chain data is not connected. The dashboard is waiting for an Ethereum WebSocket endpoint.";
     document.querySelector(".demo-tag").textContent = status.connected ? "LIVE TELEMETRY" : "AWAITING DATA";
     if (!paused) {
-    const tbody = document.getElementById("tx-feed");
-    const wasEmpty = tbody.querySelector(".empty-row");
-    if (transactions.length) {
-      tbody.replaceChildren();
-      for (const tx of transactions) {
-        const row = document.createElement("tr");
-        const hashCell = document.createElement("td");
-        hashCell.textContent = tx.hash.slice(0, 12) + "…" + tx.hash.slice(-8);
-        const typeCell = document.createElement("td");
-        typeCell.textContent = "Pending · unclassified";
-        const timeCell = document.createElement("td");
-        timeCell.textContent = new Date(Number(tx.observed_at_unix_ms)).toLocaleTimeString();
-        const statusCell = document.createElement("td");
-        statusCell.textContent = "Observed";
-        const actionCell = document.createElement("td");
-        actionCell.textContent = "—";
-        row.append(hashCell, typeCell, timeCell, statusCell, actionCell);
-        tbody.append(row);
+      const tbody = document.getElementById("tx-feed");
+      const wasEmpty = tbody.querySelector(".empty-row");
+      if (transactions.length) {
+        tbody.replaceChildren();
+        for (const tx of transactions) {
+          const row = document.createElement("tr");
+          const hashCell = document.createElement("td");
+          hashCell.textContent = tx.hash.slice(0, 12) + "…" + tx.hash.slice(-8);
+          const typeCell = document.createElement("td");
+          typeCell.textContent = "Pending · unclassified";
+          const timeCell = document.createElement("td");
+          timeCell.textContent = new Date(Number(tx.observed_at_unix_ms)).toLocaleTimeString();
+          const statusCell = document.createElement("td");
+          statusCell.textContent = "Observed";
+          const actionCell = document.createElement("td");
+          actionCell.textContent = "—";
+          row.append(hashCell, typeCell, timeCell, statusCell, actionCell);
+          tbody.append(row);
+        }
+      } else if (!wasEmpty) {
+        tbody.innerHTML = '<tr class="empty-row"><td colspan="5"><div class="empty-state"><div class="empty-symbol">⌁</div><strong>No transactions observed</strong><span>Connect an Ethereum WebSocket endpoint to populate this feed.</span></div></td></tr>';
       }
-    } else if (!wasEmpty) {
-      tbody.innerHTML = '<tr class="empty-row"><td colspan="5"><div class="empty-state"><div class="empty-symbol">⌁</div><strong>No transactions observed</strong><span>Connect an Ethereum WebSocket endpoint to populate this feed.</span></div></td></tr>';
-    }
-    document.getElementById("feed-count").textContent = transactions.length + " EVENTS";
+      document.getElementById("feed-count").textContent = transactions.length + " EVENTS";
     }
   } catch (_) {
     // Static preview mode remains usable when the API is not running.
