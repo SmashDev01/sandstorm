@@ -233,8 +233,7 @@ mod tests {
             address(2)
         );
         let input = format!("0x7ff36ab5{args}");
-        let decoded =
-            decode_v2_swap(&input, "0x7ff36ab5", Some("0xde0b6b3a7640000")).unwrap();
+        let decoded = decode_v2_swap(&input, "0x7ff36ab5", Some("0xde0b6b3a7640000")).unwrap();
         assert_eq!(decoded.amount_specified, "0xde0b6b3a7640000");
         assert_eq!(decoded.amount_limit.as_deref(), Some("0x5a"));
         assert_eq!(decoded.amount_semantics, "exact_input");
