@@ -100,7 +100,7 @@ fn decode_v2_swap(
     let addresses_end = addresses_start.checked_add(path_len.checked_mul(32)?)?;
     let encoded_addresses = args.get(addresses_start..addresses_end)?;
     let mut token_path = Vec::with_capacity(path_len);
-    for chunk in encoded_addresses.chunks_exact(32) {
+    for chunk in encoded_addresses.as_chunks::<32>().0 {
         if chunk[..12].iter().any(|byte| *byte != 0) {
             return None;
         }
