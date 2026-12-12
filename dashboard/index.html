@@ -19,6 +19,7 @@
         <a class="nav-link active" href="#overview"><span>◈</span> Overview <kbd>01</kbd></a>
         <a class="nav-link" href="#mempool"><span>⌁</span> Mempool <i class="nav-dot"></i></a>
         <a class="nav-link" href="#opportunities"><span>⌘</span> Opportunities</a>
+        <a class="nav-link" href="#pools"><span>◉</span> Liquidity pools</a>
         <a class="nav-link" href="#analytics"><span>▥</span> Analytics</a>
       </nav>
       <div class="nav-label tools-label">SYSTEM</div>
@@ -53,6 +54,11 @@
         <article class="panel network-panel" id="network"><div class="panel-head"><div><div class="panel-kicker">INFRASTRUCTURE</div><h2>Node health</h2></div><span class="health-badge">● OFFLINE</span></div><div class="node-visual"><div class="orbit orbit-one"></div><div class="orbit orbit-two"></div><div class="core">S<span>·</span></div><div class="orbit-label label-a">RPC</div><div class="orbit-label label-b">WS</div><div class="orbit-label label-c">ETH</div></div><div class="health-list"><div><span>WebSocket stream</span><b class="offline">Disconnected</b></div><div><span>Block tracking</span><b>Waiting</b></div><div><span>Transaction decoder</span><b>Standby</b></div><div><span>Execution engine</span><b class="safe">Disabled</b></div></div></article>
       </section>
       <section class="panel mempool-panel" id="mempool"><div class="panel-head"><div><div class="panel-kicker">LIVE FEED <span class="live-label"><i></i> STREAM</span></div><h2>Pending transactions</h2></div><div class="feed-actions"><span class="feed-count" id="feed-count">0 EVENTS</span><button id="pause-feed" class="outline-btn">Ⅱ PAUSE FEED</button></div></div><div class="table-scroll"><table><thead><tr><th>TRANSACTION HASH</th><th>TYPE</th><th>OBSERVED</th><th>STATUS</th><th></th></tr></thead><tbody id="tx-feed"><tr class="empty-row"><td colspan="5"><div class="empty-state"><div class="empty-symbol">⌁</div><strong>No transactions observed</strong><span>Connect an Ethereum WebSocket endpoint to populate this feed.</span></div></td></tr></tbody></table></div><div class="table-foot"><span>Showing latest observations</span><span>READ-ONLY · NO TRANSACTIONS SENT</span></div></section>
+      <section class="panel pools-panel" id="pools">
+        <div class="panel-head"><div><div class="panel-kicker">ON-CHAIN STATE · UNISWAP V2</div><h2>Discovered liquidity pools</h2></div><span class="feed-count" id="pool-count">0 POOLS</span></div>
+        <div class="table-scroll"><table><thead><tr><th>PAIR ADDRESS</th><th>TOKEN PATH</th><th>RESERVE 0 · RAW</th><th>RESERVE 1 · RAW</th><th>RESERVE BLOCK TIME</th></tr></thead><tbody id="pool-feed"><tr class="empty-row"><td colspan="5"><div class="empty-state"><div class="empty-symbol">◉</div><strong>No pools discovered yet</strong><span>Verified pool reads appear here after a supported V2 swap is decoded.</span></div></td></tr></tbody></table></div>
+        <div class="table-foot"><span>Factory: Uniswap V2 · Ethereum mainnet</span><span>READ-ONLY ETH_CALL · RAW TOKEN UNITS</span></div>
+      </section>
       <footer><span> SANDSTORM <b>v0.1.0</b></span><span>BUILT FOR TRANSPARENCY <i>✳</i></span><a href="https://github.com/SmashDev01/sandstorm" target="_blank" rel="noreferrer">SOURCE CODE ↗</a></footer>
     </main>
   </div>
