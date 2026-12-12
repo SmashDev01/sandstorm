@@ -89,7 +89,10 @@ async fn observe_pending_transactions(
     loop {
         select! {
             message = socket.next() => {
-                let Some(message) = message else { break; };
+                let Some(message) = message else {
+                    warn!("Ethereum WebSocket stream ended; provider closed the connection");
+                    break;
+                };
                 match message? {
                     Message::Text(text) => {
                         let parsed: Value = match serde_json::from_str(&text) {
@@ -126,7 +129,10 @@ async fn observe_pending_transactions(
                         }
                     }
                     Message::Ping(payload) => socket.send(Message::Pong(payload)).await?,
-                    Message::Close(frame) => { info!(?frame, "WebSocket closed by provider"); break; }
+                    Message::Close(frame) => {
+                        warn!(?frame, subscribed = subscription_id.is_some(), "WebSocket closed by provider");
+                        break;
+                    }
                     _ => {}
                 }
             }
