@@ -1,4 +1,6 @@
-use crate::{opportunity::OpportunityCandidate, pool::PoolSnapshot, quote::constant_product_amount_out};
+use crate::{
+    opportunity::OpportunityCandidate, pool::PoolSnapshot, quote::constant_product_amount_out,
+};
 use axum::{
     extract::State,
     http::StatusCode,
@@ -142,7 +144,9 @@ pub async fn record_transaction(
 
 pub async fn record_pool(state: &AppState, pool: PoolSnapshot) {
     let mut snapshot = state.dashboard.write().await;
-    if snapshot.pools.iter().any(|item| item.transaction_hash == pool.transaction_hash && item.pair_address == pool.pair_address) {
+    if snapshot.pools.iter().any(|item| {
+        item.transaction_hash == pool.transaction_hash && item.pair_address == pool.pair_address
+    }) {
         return;
     }
     snapshot.pools.insert(0, pool);
