@@ -24,17 +24,7 @@ pub struct ObservedTransaction {
     pub observed_at_unix_ms: u128,
 }
 
-impl Default for DashboardSnapshot {
-    fn default() -> Self {
-        Self {
-            connected: false,
-            total_notifications: 0,
-            unique_transactions: 0,
-            duplicate_notifications: 0,
-            latest_transactions: Vec::new(),
-        }
-    }
-}
+
 
 pub async fn serve(
     state: AppState,
