@@ -123,7 +123,13 @@ mod tests {
 
     #[test]
     fn orients_reserves_for_input_token() {
-        assert_eq!(orient_reserves(&address(1), &address(1), 10, 20), Some((10, 20)));
-        assert_eq!(orient_reserves(&address(2), &address(1), 10, 20), Some((20, 10)));
+        assert_eq!(
+            orient_reserves(&address(1), &address(1), 10, 20),
+            Some((10, 20))
+        );
+        assert_eq!(
+            orient_reserves(&address(2), &address(1), 10, 20),
+            Some((20, 10))
+        );
     }
 }
