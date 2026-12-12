@@ -4,7 +4,7 @@ use serde::Serialize;
 pub struct DecodedSwap {
     pub method: String,
     pub amount_specified: String,
-    pub amount_limit: String,
+    pub amount_limit: Option<String>,
     pub amount_semantics: String,
     pub token_path: Vec<String>,
 }
@@ -96,10 +96,16 @@ fn decode_v2_swap(input: &str, selector: &str) -> Option<DecodedSwap> {
         token_path.push(format!("0x{}", chunk[12..].iter().map(|byte| format!("{byte:02x}")).collect::<String>()));
     }
 
+    let amount_limit = if path_word == 1 {
+        None
+    } else {
+        Some(uint_string(args, 1)?)
+    };
+
     Some(DecodedSwap {
         method: method.to_owned(),
         amount_specified: uint_string(args, 0)?,
-        amount_limit: uint_string(args, 1)?,
+        amount_limit,
         amount_semantics: semantics.to_owned(),
         token_path,
     })
