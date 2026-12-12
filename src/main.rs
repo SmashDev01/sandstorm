@@ -1,10 +1,13 @@
+mod api;
 mod metrics;
 mod transaction;
 
+use api::{record_transaction, serve, set_connected, AppState, DashboardSnapshot};
 use futures_util::{SinkExt, StreamExt};
 use metrics::{summary_interval, PendingMetrics};
 use serde_json::{json, Value};
-use tokio::{select, time::interval};
+use std::sync::Arc;
+use tokio::{select, sync::RwLock, time::interval};
 use tokio_tungstenite::{connect_async, tungstenite::Message};
 use tracing::{error, info, warn};
 use transaction::pending_transaction_hash;
@@ -19,27 +22,38 @@ async fn main() {
         )
         .init();
 
-    let endpoint = match std::env::var("ETH_WS_URL") {
-        Ok(value) if !value.trim().is_empty() => value,
-        _ => {
-            warn!("ETH_WS_URL is not configured; set it in .env to start read-only monitoring");
-            info!("Sandstorm configuration check complete. No network connection or transaction submission performed.");
-            return;
+    let state = AppState { dashboard: Arc::new(RwLock::new(DashboardSnapshot::default())) };
+    let port = std::env::var("PORT").ok().and_then(|v| v.parse().ok()).unwrap_or(8080);
+    let api_state = state.clone();
+    tokio::spawn(async move {
+        if let Err(err) = serve(api_state, port).await {
+            error!(error = %err, "dashboard/API server stopped");
         }
-    };
+    });
 
-    if let Err(err) = observe_pending_transactions(&endpoint).await {
-        error!(error = %err, "observer stopped");
-        std::process::exit(1);
+    match std::env::var("ETH_WS_URL") {
+        Ok(endpoint) if !endpoint.trim().is_empty() => {
+            if let Err(err) = observe_pending_transactions(&endpoint, state).await {
+                error!(error = %err, "observer stopped");
+                std::process::exit(1);
+            }
+        }
+        _ => {
+            warn!("ETH_WS_URL is not configured; dashboard API remains available in offline mode");
+            info!("No network connection or transaction submission performed.");
+            std::future::pending::<()>().await;
+        }
     }
 }
 
 async fn observe_pending_transactions(
     endpoint: &str,
+    state: AppState,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     info!("connecting to Ethereum WebSocket endpoint in read-only mode");
     let (mut socket, response) = connect_async(endpoint).await?;
     info!(status = %response.status(), "WebSocket connected");
+    set_connected(&state, true).await;
 
     let subscription = json!({
         "jsonrpc": "2.0",
@@ -47,9 +61,7 @@ async fn observe_pending_transactions(
         "method": "eth_subscribe",
         "params": ["newPendingTransactions"]
     });
-    socket
-        .send(Message::Text(subscription.to_string().into()))
-        .await?;
+    socket.send(Message::Text(subscription.to_string().into())).await?;
 
     let mut metrics = PendingMetrics::default();
     let mut report_tick = interval(summary_interval());
@@ -58,19 +70,13 @@ async fn observe_pending_transactions(
     loop {
         select! {
             message = socket.next() => {
-                let Some(message) = message else {
-                    break;
-                };
+                let Some(message) = message else { break; };
                 match message? {
                     Message::Text(text) => {
                         let parsed: Value = match serde_json::from_str(&text) {
                             Ok(value) => value,
-                            Err(err) => {
-                                warn!(error = %err, "received invalid JSON message");
-                                continue;
-                            }
+                            Err(err) => { warn!(error = %err, "received invalid JSON message"); continue; }
                         };
-
                         if let Some(id) = parsed.get("result").and_then(Value::as_str) {
                             if parsed.get("id").and_then(Value::as_u64) == Some(1) {
                                 subscription_id = Some(id.to_owned());
@@ -78,10 +84,10 @@ async fn observe_pending_transactions(
                                 continue;
                             }
                         }
-
                         if let Some(hash) = pending_transaction_hash(&parsed) {
                             let is_new = metrics.record(hash);
                             if is_new {
+                                record_transaction(&state, hash, metrics.total_notifications, metrics.unique_transactions, metrics.duplicate_notifications).await;
                                 info!(transaction_hash = %hash, unique_seen = metrics.unique_count(), "pending transaction observed");
                             }
                         } else if let Some(err) = parsed.get("error") {
@@ -89,10 +95,7 @@ async fn observe_pending_transactions(
                         }
                     }
                     Message::Ping(payload) => socket.send(Message::Pong(payload)).await?,
-                    Message::Close(frame) => {
-                        info!(?frame, "WebSocket closed by provider");
-                        break;
-                    }
+                    Message::Close(frame) => { info!(?frame, "WebSocket closed by provider"); break; }
                     _ => {}
                 }
             }
@@ -101,7 +104,7 @@ async fn observe_pending_transactions(
             }
         }
     }
-
+    set_connected(&state, false).await;
     if let Some(id) = subscription_id {
         info!(subscription = %id, summary = %metrics.summary(), "observer disconnected");
     }
