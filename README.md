@@ -27,6 +27,21 @@ If `ETH_WS_URL` is not set, Sandstorm starts the dashboard/API in offline mode a
 
 The dashboard/API listens on port `8080` by default. Set `PORT` to override it.
 
+## Deploy with Railway
+
+The repository includes a root-level `Dockerfile`, which Railway can detect automatically.
+
+1. Sign in to Railway and choose **New Project → Deploy from GitHub repo**.
+2. Connect GitHub if prompted, then select `SmashDev01/sandstorm`.
+3. Wait for the first Docker build and deployment.
+4. Open the Sandstorm service's **Variables** tab and add `ETH_WS_URL` with your provider's secure WebSocket endpoint, for example `wss://eth-mainnet.g.alchemy.com/v2/YOUR_NEW_API_KEY`.
+5. Review and deploy the staged variable change.
+6. In **Settings → Networking**, generate a public domain to open the dashboard.
+
+Keep RPC API keys in Railway Variables only. Do not commit them to source code, paste them into issues, or reuse a key that has been exposed. If a key has been shared in chat or elsewhere, rotate it with the provider before deployment.
+
+Railway automatically rebuilds and deploys when new commits are pushed to the connected branch.
+
 ## API
 
 - `GET /api/status` — connection state and notification counters.
