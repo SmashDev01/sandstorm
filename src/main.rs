@@ -66,7 +66,9 @@ async fn observe_pending_transactions(
         "method": "eth_subscribe",
         "params": ["newPendingTransactions"]
     });
-    socket.send(Message::Text(subscription.to_string().into())).await?;
+    socket
+        .send(Message::Text(subscription.to_string().into()))
+        .await?;
 
     let mut metrics = PendingMetrics::default();
     let mut report_tick = interval(summary_interval());
