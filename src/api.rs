@@ -36,7 +36,10 @@ impl Default for DashboardSnapshot {
     }
 }
 
-pub async fn serve(state: AppState, port: u16) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+pub async fn serve(
+    state: AppState,
+    port: u16,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let app = Router::new()
         .route("/api/status", get(status))
         .route("/api/transactions", get(transactions))
@@ -61,17 +64,27 @@ pub async fn set_connected(state: &AppState, connected: bool) {
     state.dashboard.write().await.connected = connected;
 }
 
-pub async fn record_transaction(state: &AppState, hash: &str, is_new: bool, total: u64, unique: u64, duplicates: u64) {
+pub async fn record_transaction(
+    state: &AppState,
+    hash: &str,
+    _is_new: bool,
+    total: u64,
+    unique: u64,
+    duplicates: u64,
+) {
     let mut snapshot = state.dashboard.write().await;
     snapshot.total_notifications = total;
     snapshot.unique_transactions = unique;
     snapshot.duplicate_notifications = duplicates;
-    snapshot.latest_transactions.insert(0, ObservedTransaction {
-        hash: hash.to_owned(),
-        observed_at_unix_ms: std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_millis(),
-    });
+    snapshot.latest_transactions.insert(
+        0,
+        ObservedTransaction {
+            hash: hash.to_owned(),
+            observed_at_unix_ms: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_millis(),
+        },
+    );
     snapshot.latest_transactions.truncate(50);
 }
