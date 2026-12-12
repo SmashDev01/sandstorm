@@ -14,6 +14,11 @@ use transaction::pending_transaction_hash;
 
 #[tokio::main]
 async fn main() {
+    // Select the Ring provider explicitly; multiple TLS providers may be compiled in.
+    rustls::crypto::ring::default_provider()
+        .install_default()
+        .expect("failed to install the Rustls Ring CryptoProvider");
+
     dotenvy::dotenv().ok();
     tracing_subscriber::fmt()
         .with_env_filter(
