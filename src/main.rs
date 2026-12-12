@@ -1,7 +1,7 @@
 mod api;
 mod metrics;
 mod opportunity;
-mod pool;
+pub mod pool;
 mod quote;
 mod transaction;
 
