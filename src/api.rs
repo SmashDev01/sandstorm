@@ -55,7 +55,7 @@ pub async fn set_connected(state: &AppState, connected: bool) {
 pub async fn record_transaction(
     state: &AppState,
     hash: &str,
-    _is_new: bool,
+    is_new: bool,
     total: u64,
     unique: u64,
     duplicates: u64,
@@ -64,15 +64,66 @@ pub async fn record_transaction(
     snapshot.total_notifications = total;
     snapshot.unique_transactions = unique;
     snapshot.duplicate_notifications = duplicates;
-    snapshot.latest_transactions.insert(
-        0,
-        ObservedTransaction {
-            hash: hash.to_owned(),
-            observed_at_unix_ms: std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_millis(),
-        },
-    );
-    snapshot.latest_transactions.truncate(50);
+    if is_new {
+        snapshot.latest_transactions.insert(
+            0,
+            ObservedTransaction {
+                hash: hash.to_owned(),
+                observed_at_unix_ms: std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_millis(),
+            },
+        );
+        snapshot.latest_transactions.truncate(50);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_state() -> AppState {
+        AppState {
+            dashboard: Arc::new(RwLock::new(DashboardSnapshot::default())),
+        }
+    }
+
+    #[tokio::test]
+    async fn status_starts_offline_with_zeroed_counters() {
+        let state = test_state();
+        let Json(snapshot) = status(State(state)).await;
+        assert!(!snapshot.connected);
+        assert_eq!(snapshot.total_notifications, 0);
+        assert_eq!(snapshot.unique_transactions, 0);
+        assert!(snapshot.latest_transactions.is_empty());
+    }
+
+    #[tokio::test]
+    async fn duplicate_notifications_update_counters_without_duplicating_feed() {
+        let state = test_state();
+        record_transaction(&state, "0xabc", true, 2, 1, 1).await;
+        record_transaction(&state, "0xabc", false, 2, 1, 1).await;
+
+        let Json(items) = transactions(State(state.clone())).await;
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].hash, "0xabc");
+        let Json(snapshot) = status(State(state)).await;
+        assert_eq!(snapshot.total_notifications, 2);
+        assert_eq!(snapshot.unique_transactions, 1);
+        assert_eq!(snapshot.duplicate_notifications, 1);
+    }
+
+    #[tokio::test]
+    async fn transaction_feed_is_capped_at_fifty_entries() {
+        let state = test_state();
+        for index in 0..55 {
+            record_transaction(&state, &format!("0x{index}"), true, index + 1, index + 1, 0).await;
+        }
+
+        let Json(items) = transactions(State(state)).await;
+        assert_eq!(items.len(), 50);
+        assert_eq!(items[0].hash, "0x54");
+        assert_eq!(items[49].hash, "0x5");
+    }
 }
