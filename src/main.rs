@@ -3,7 +3,9 @@ mod metrics;
 mod opportunity;
 mod transaction;
 
-use api::{record_opportunity, record_transaction, serve, set_connected, AppState, DashboardSnapshot};
+use api::{
+    record_opportunity, record_transaction, serve, set_connected, AppState, DashboardSnapshot,
+};
 use futures_util::{SinkExt, StreamExt};
 use metrics::{summary_interval, PendingMetrics};
 use serde_json::{json, Value};
@@ -254,6 +256,9 @@ mod observer_tests {
         assert_eq!(snapshot.latest_transactions.len(), 1);
         assert_eq!(snapshot.latest_transactions[0].hash, hash);
         assert_eq!(snapshot.opportunity_candidates.len(), 1);
-        assert_eq!(snapshot.opportunity_candidates[0].protocol_hint, "v2-compatible-router");
+        assert_eq!(
+            snapshot.opportunity_candidates[0].protocol_hint,
+            "v2-compatible-router"
+        );
     }
 }
