@@ -22,8 +22,13 @@ async fn main() {
         )
         .init();
 
-    let state = AppState { dashboard: Arc::new(RwLock::new(DashboardSnapshot::default())) };
-    let port = std::env::var("PORT").ok().and_then(|v| v.parse().ok()).unwrap_or(8080);
+    let state = AppState {
+        dashboard: Arc::new(RwLock::new(DashboardSnapshot::default())),
+    };
+    let port = std::env::var("PORT")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(8080);
     let api_state = state.clone();
     tokio::spawn(async move {
         if let Err(err) = serve(api_state, port).await {
@@ -86,8 +91,16 @@ async fn observe_pending_transactions(
                         }
                         if let Some(hash) = pending_transaction_hash(&parsed) {
                             let is_new = metrics.record(hash);
+                            record_transaction(
+                                &state,
+                                hash,
+                                is_new,
+                                metrics.total_notifications,
+                                metrics.unique_transactions,
+                                metrics.duplicate_notifications,
+                            )
+                            .await;
                             if is_new {
-                                record_transaction(&state, hash, is_new, metrics.total_notifications, metrics.unique_transactions, metrics.duplicate_notifications).await;
                                 info!(transaction_hash = %hash, unique_seen = metrics.unique_count(), "pending transaction observed");
                             }
                         } else if let Some(err) = parsed.get("error") {
