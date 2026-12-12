@@ -130,8 +130,8 @@ pub fn orient_reserves(
 #[cfg(test)]
 mod tests {
     use super::{
-        decode_pair_address, decode_reserves, decode_token_address, encode_get_pair, eth_call_request,
-        encode_get_reserves, encode_token0, encode_token1, orient_reserves,
+        decode_pair_address, decode_reserves, decode_token_address, encode_get_pair,
+        encode_get_reserves, encode_token0, encode_token1, eth_call_request, orient_reserves,
     };
 
     fn address(value: u8) -> String {
