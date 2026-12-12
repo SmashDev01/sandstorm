@@ -23,7 +23,14 @@ The initial implementation is read-only. It does not load private keys, sign tra
 2. Set `ETH_WS_URL` to a WebSocket endpoint from your RPC provider.
 3. Run `cargo run`.
 
-If `ETH_WS_URL` is not set, Sandstorm starts in configuration-check mode and exits cleanly.
+If `ETH_WS_URL` is not set, Sandstorm starts the dashboard/API in offline mode and keeps running. The dashboard remains available, but live transaction data will not appear until an Ethereum WebSocket endpoint is configured.
+
+The dashboard/API listens on port `8080` by default. Set `PORT` to override it.
+
+## API
+
+- `GET /api/status` — connection state and notification counters.
+- `GET /api/transactions` — the latest unique pending transaction hashes observed.
 
 ## Safety boundary
 
