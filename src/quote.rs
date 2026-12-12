@@ -10,7 +10,7 @@ pub fn constant_product_amount_out(
 ) -> Option<u128> {
     const BPS: u128 = 10_000;
 
-    if amount_in == 0 || reserve_in == 0 || reserve_out == 0 || u128::from(fee_bps) >= BPS {
+    if amount_in == 0\n        || reserve_in == 0\n        || reserve_out == 0\n        || u128::from(fee_bps) >= BPS\n    {
         return None;
     }
 
