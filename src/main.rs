@@ -1,5 +1,6 @@
 mod api;
 mod metrics;
+mod opportunity;
 mod transaction;
 
 use api::{record_opportunity, record_transaction, serve, set_connected, AppState, DashboardSnapshot};
@@ -10,7 +11,8 @@ use std::{collections::HashMap, sync::Arc};
 use tokio::{select, sync::RwLock, time::interval};
 use tokio_tungstenite::{connect_async, tungstenite::Message};
 use tracing::{error, info, warn};
-use opportunity::candidate_from_transaction;\nuse transaction::pending_transaction_hash;
+use opportunity::candidate_from_transaction;
+use transaction::pending_transaction_hash;
 
 fn install_crypto_provider() {
     // Select Ring explicitly because multiple TLS providers may be compiled in.
@@ -84,7 +86,9 @@ async fn observe_pending_transactions(
 
     let mut metrics = PendingMetrics::default();
     let mut report_tick = interval(summary_interval());
-    let mut subscription_id: Option<String> = None;\n    let mut lookup_requests: HashMap<u64, String> = HashMap::new();\n    let mut next_request_id = 2_u64;
+    let mut subscription_id: Option<String> = None;
+    let mut lookup_requests: HashMap<u64, String> = HashMap::new();
+    let mut next_request_id = 2_u64;
 
     loop {
         select! {
@@ -248,6 +252,8 @@ mod observer_tests {
         assert_eq!(snapshot.total_notifications, 1);
         assert_eq!(snapshot.unique_transactions, 1);
         assert_eq!(snapshot.latest_transactions.len(), 1);
-        assert_eq!(snapshot.latest_transactions[0].hash, hash);\n        assert_eq!(snapshot.opportunity_candidates.len(), 1);\n        assert_eq!(snapshot.opportunity_candidates[0].protocol_hint, "v2-compatible-router");
+        assert_eq!(snapshot.latest_transactions[0].hash, hash);
+        assert_eq!(snapshot.opportunity_candidates.len(), 1);
+        assert_eq!(snapshot.opportunity_candidates[0].protocol_hint, "v2-compatible-router");
     }
 }
