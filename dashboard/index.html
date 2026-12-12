@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#080b12">
+  <title>Sandstorm — MEV Command Center</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <a class="brand" href="#" aria-label="Sandstorm home"><span class="brand-mark">S</span><span>SANDSTORM<small>MEV INTELLIGENCE</small></span></a>
+      <div class="nav-label">WORKSPACE</div>
+      <nav class="nav">
+        <a class="nav-link active" href="#overview"><span>◈</span> Overview <kbd>01</kbd></a>
+        <a class="nav-link" href="#mempool"><span>⌁</span> Mempool <i class="nav-dot"></i></a>
+        <a class="nav-link" href="#opportunities"><span>⌘</span> Opportunities</a>
+        <a class="nav-link" href="#analytics"><span>▥</span> Analytics</a>
+      </nav>
+      <div class="nav-label tools-label">SYSTEM</div>
+      <nav class="nav">
+        <a class="nav-link" href="#network"><span>◎</span> Network</a>
+        <a class="nav-link" href="#settings"><span>⚙</span> Settings</a>
+      </nav>
+      <div class="sidebar-bottom">
+        <div class="node-card"><div class="node-top"><span class="pulse"></span> OBSERVER NODE</div><strong>Read-only mode</strong><small>Transaction signing disabled</small><div class="node-foot"><span>ETH MAINNET</span><span class="muted">NOT CONNECTED</span></div></div>
+        <div class="user-chip"><div class="avatar">ES</div><div><strong>EmperorSmash</strong><small>Builder access</small></div><span class="more">···</span></div>
+      </div>
+    </aside>
+    <main class="main" id="overview">
+      <header class="topbar"><div class="crumb">WORKSPACE <span>/</span> <b>OVERVIEW</b></div><div class="top-actions"><div class="network-pill"><span class="pulse amber"></span> RPC DISCONNECTED</div><button class="icon-btn" aria-label="Notifications">♧<i></i></button><div class="top-avatar">ES</div></div></header>
+      <section class="welcome">
+        <div><div class="eyebrow"><span class="eyebrow-line"></span> INTELLIGENCE, WITHOUT THE NOISE</div><h1>Command <span>the flow.</span></h1><p>Real-time Ethereum observability and opportunity intelligence.</p></div>
+        <div class="welcome-right"><div class="date-label">SYSTEM STATUS <span class="status-warn">● AWAITING RPC</span></div><div class="clock" id="clock">--:--:--</div><div class="date-label">LOCAL DASHBOARD TIME</div></div>
+      </section>
+      <section class="notice"><span class="notice-icon">i</span><div><strong>Simulation environment</strong><p>Live chain data is not connected. The dashboard is showing clearly labelled sample telemetry until an Ethereum WebSocket endpoint is configured.</p></div><span class="demo-tag">DEMO DATA</span></section>
+      <section class="stats-grid">
+        <article class="stat-card"><div class="stat-head">PENDING TX OBSERVED <span class="stat-icon">⌁</span></div><div class="stat-value" id="tx-count">—</div><div class="stat-foot"><span class="neutral">Awaiting connection</span><span>LAST 60 MIN</span></div><div class="sparkline spark-a"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></article>
+        <article class="stat-card"><div class="stat-head">UNIQUE TRANSACTIONS <span class="stat-icon">◈</span></div><div class="stat-value" id="unique-count">—</div><div class="stat-foot"><span class="neutral">No duplicate data yet</span><span>DEDUPED</span></div><div class="sparkline spark-b"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></article>
+        <article class="stat-card"><div class="stat-head">CANDIDATE OPPORTUNITIES <span class="stat-icon">⌘</span></div><div class="stat-value">—</div><div class="stat-foot"><span class="neutral">Simulation not connected</span><span>NOT SCORED</span></div><div class="sparkline spark-c"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></article>
+        <article class="stat-card"><div class="stat-head">EST. NET EDGE <span class="stat-icon">↗</span></div><div class="stat-value">— <small>ETH</small></div><div class="stat-foot"><span class="neutral">No profitability claims</span><span>AFTER GAS</span></div><div class="sparkline spark-d"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></article>
+      </section>
+      <section class="content-grid">
+        <article class="panel flow-panel" id="analytics">
+          <div class="panel-head"><div><div class="panel-kicker">NETWORK ACTIVITY</div><h2>Mempool pulse</h2></div><div class="range-tabs"><button class="range active" data-range="1H">1H</button><button class="range" data-range="6H">6H</button><button class="range" data-range="24H">24H</button></div></div>
+          <div class="chart-wrap"><div class="chart-y"><span>4k</span><span>3k</span><span>2k</span><span>1k</span><span>0</span></div><div class="chart-area"><div class="chart-grid"><i></i><i></i><i></i><i></i><i></i></div><svg viewBox="0 0 720 210" preserveAspectRatio="none" aria-label="Sample mempool activity chart"><defs><linearGradient id="area" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#a5f36b" stop-opacity=".25"/><stop offset="1" stop-color="#a5f36b" stop-opacity="0"/></linearGradient></defs><path class="chart-fill" d="M0 174 C35 166 38 130 72 140 S120 166 145 119 S194 136 218 103 S260 124 290 88 S334 110 360 76 S405 115 430 93 S475 106 502 61 S545 89 574 52 S620 82 648 39 S690 55 720 20 L720 210 L0 210Z"/><path class="chart-line" d="M0 174 C35 166 38 130 72 140 S120 166 145 119 S194 136 218 103 S260 124 290 88 S334 110 360 76 S405 115 430 93 S475 106 502 61 S545 89 574 52 S620 82 648 39 S690 55 720 20"/></svg><div class="chart-x"><span>−60m</span><span>−45m</span><span>−30m</span><span>−15m</span><span>NOW</span></div></div></div>
+          <div class="chart-legend"><span><i class="legend-dot"></i> Pending transaction volume</span><span class="muted">Illustrative curve · not live data</span></div>
+        </article>
+        <article class="panel network-panel" id="network"><div class="panel-head"><div><div class="panel-kicker">INFRASTRUCTURE</div><h2>Node health</h2></div><span class="health-badge">● OFFLINE</span></div><div class="node-visual"><div class="orbit orbit-one"></div><div class="orbit orbit-two"></div><div class="core">S<span>·</span></div><div class="orbit-label label-a">RPC</div><div class="orbit-label label-b">WS</div><div class="orbit-label label-c">ETH</div></div><div class="health-list"><div><span>WebSocket stream</span><b class="offline">Disconnected</b></div><div><span>Block tracking</span><b>Waiting</b></div><div><span>Transaction decoder</span><b>Standby</b></div><div><span>Execution engine</span><b class="safe">Disabled</b></div></div></article>
+      </section>
+      <section class="panel mempool-panel" id="mempool"><div class="panel-head"><div><div class="panel-kicker">LIVE FEED <span class="live-label"><i></i> STREAM</span></div><h2>Pending transactions</h2></div><div class="feed-actions"><span class="feed-count" id="feed-count">0 EVENTS</span><button id="pause-feed" class="outline-btn">Ⅱ PAUSE FEED</button></div></div><div class="table-scroll"><table><thead><tr><th>TRANSACTION HASH</th><th>TYPE</th><th>OBSERVED</th><th>STATUS</th><th></th></tr></thead><tbody id="tx-feed"><tr class="empty-row"><td colspan="5"><div class="empty-state"><div class="empty-symbol">⌁</div><strong>No transactions observed</strong><span>Connect an Ethereum WebSocket endpoint to populate this feed.</span></div></td></tr></tbody></table></div><div class="table-foot"><span>Showing latest observations</span><span>READ-ONLY · NO TRANSACTIONS SENT</span></div></section>
+      <footer><span> SANDSTORM <b>v0.1.0</b></span><span>BUILT FOR TRANSPARENCY <i>✳</i></span><a href="https://github.com/SmashDev01/sandstorm" target="_blank" rel="noreferrer">SOURCE CODE ↗</a></footer>
+    </main>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>
