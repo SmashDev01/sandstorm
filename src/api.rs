@@ -84,7 +84,10 @@ pub async fn record_transaction(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axum::{body::{to_bytes, Body}, http::Request};
+    use axum::{
+        body::{to_bytes, Body},
+        http::Request,
+    };
     use tower::ServiceExt;
 
     fn test_state() -> AppState {
@@ -138,7 +141,12 @@ mod tests {
         record_transaction(&state, "0xabc", true, 1, 1, 0).await;
 
         let response = app(state)
-            .oneshot(Request::builder().uri("/api/status").body(Body::empty()).unwrap())
+            .oneshot(
+                Request::builder()
+                    .uri("/api/status")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
             .await
             .unwrap();
         assert_eq!(response.status(), axum::http::StatusCode::OK);
@@ -155,7 +163,12 @@ mod tests {
         record_transaction(&state, "0xabc", true, 1, 1, 0).await;
 
         let response = app(state)
-            .oneshot(Request::builder().uri("/api/transactions").body(Body::empty()).unwrap())
+            .oneshot(
+                Request::builder()
+                    .uri("/api/transactions")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
             .await
             .unwrap();
         assert_eq!(response.status(), axum::http::StatusCode::OK);
