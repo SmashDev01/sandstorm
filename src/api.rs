@@ -4,6 +4,7 @@ use crate::{
     pool::eth_call_request,
     pool::PoolSnapshot,
     quote::constant_product_amount_out,
+    simulator::{estimate_v2_round_trip, V2RoundTripInput},
     v3_pool::{
         decode_quote_exact_input, decode_quote_exact_output, encode_quote_exact_input,
         encode_quote_exact_output, V3PoolSnapshot, UNISWAP_V3_QUOTER_V2,
@@ -165,6 +166,7 @@ pub fn app(state: AppState) -> Router {
         .route("/api/markets/v3", get(v3_markets))
         .route("/api/markets", get(cross_venue_markets))
         .route("/api/quote", post(quote))
+        .route("/api/arbitrage/simulate-v2", post(simulate_v2_round_trip))
         .route("/api/quote/pool", post(quote_from_pool))
         .route("/api/quote/v3", post(quote_v3))
         .route("/api/compare/v3", post(compare_v3))
@@ -186,6 +188,53 @@ pub async fn serve(
     tracing::info!(port, "Sandstorm dashboard/API listening");
     axum::serve(listener, app(state)).await?;
     Ok(())
+}
+
+#[derive(Deserialize)]
+struct V2RoundTripRequest {
+    amount_in: String,
+    first_reserve_in: String,
+    first_reserve_out: String,
+    second_reserve_in: String,
+    second_reserve_out: String,
+    first_fee_bps: u16,
+    second_fee_bps: u16,
+    #[serde(default)]
+    gas_cost_start_token: String,
+    #[serde(default)]
+    safety_margin_bps: u16,
+    first_snapshot_age_secs: u64,
+    second_snapshot_age_secs: u64,
+    #[serde(default = "default_simulation_max_age")]
+    max_snapshot_age_secs: u64,
+}
+
+fn default_simulation_max_age() -> u64 { 30 }
+
+async fn simulate_v2_round_trip(
+    Json(request): Json<V2RoundTripRequest>,
+) -> Result<Json<crate::simulator::V2RoundTripEstimate>, (StatusCode, String)> {
+    let parse = |value: &str, field: &str| value.parse::<u128>().map_err(|_| (
+        StatusCode::BAD_REQUEST,
+        format!("{field} must be a non-negative integer string"),
+    ));
+    let input = V2RoundTripInput {
+        amount_in: parse(&request.amount_in, "amount_in")?,
+        first_reserve_in: parse(&request.first_reserve_in, "first_reserve_in")?,
+        first_reserve_out: parse(&request.first_reserve_out, "first_reserve_out")?,
+        second_reserve_in: parse(&request.second_reserve_in, "second_reserve_in")?,
+        second_reserve_out: parse(&request.second_reserve_out, "second_reserve_out")?,
+        first_fee_bps: request.first_fee_bps,
+        second_fee_bps: request.second_fee_bps,
+        gas_cost_start_token: parse(&request.gas_cost_start_token, "gas_cost_start_token")?,
+        safety_margin_bps: request.safety_margin_bps,
+        first_snapshot_age_secs: request.first_snapshot_age_secs,
+        second_snapshot_age_secs: request.second_snapshot_age_secs,
+        max_snapshot_age_secs: request.max_snapshot_age_secs,
+    };
+    estimate_v2_round_trip(&input)
+        .map(Json)
+        .map_err(|message| (StatusCode::BAD_REQUEST, message.to_owned()))
 }
 
 #[derive(Deserialize)]
