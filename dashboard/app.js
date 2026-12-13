@@ -292,6 +292,58 @@ if (compareForm) {
   });
 }
 
+const backtestButton = document.getElementById("run-backtest");
+if (backtestButton) {
+  backtestButton.addEventListener("click", async () => {
+    const message = document.getElementById("backtest-message");
+    const results = document.getElementById("backtest-results");
+    let dataset;
+    try {
+      dataset = JSON.parse(document.getElementById("backtest-json").value);
+    } catch (_) {
+      message.textContent = "Dataset is not valid JSON.";
+      results.hidden = true;
+      return;
+    }
+    backtestButton.disabled = true;
+    backtestButton.textContent = "RUNNING BACKTEST…";
+    message.textContent = "Evaluating samples and applying the gas safety margin…";
+    results.hidden = true;
+    try {
+      const response = await fetch("/api/backtest", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        cache: "no-store",
+        body: JSON.stringify(dataset)
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.error || payload.message || "Backtest failed (HTTP " + response.status + ").");
+      const lines = [
+        "SAMPLES: " + payload.sample_count,
+        "WIN RATE: " + (Number(payload.win_rate_bps) / 100).toFixed(2) + "%",
+        "PROFITABLE AFTER COSTS: " + payload.profitable_samples,
+        "LOSING / NON-PROFITABLE: " + payload.losing_samples,
+        "TOTAL GROSS PNL: " + payload.total_gross_pnl,
+        "TOTAL GAS COST: " + payload.total_gas_cost,
+        "TOTAL PADDED GAS COST: " + payload.total_padded_gas_cost,
+        "TOTAL NET PNL: " + payload.total_net_pnl,
+        "BEST SAMPLE INDEX: " + (payload.best_sample_index === null ? "none" : payload.best_sample_index),
+        "",
+        "METHODOLOGY: " + payload.methodology,
+        "LIMITATIONS: " + payload.limitations
+      ];
+      results.textContent = lines.join("\n");
+      results.hidden = false;
+      message.textContent = "Backtest complete. Net PnL is expressed in raw input-token units.";
+    } catch (error) {
+      message.textContent = error.message || "Unable to run backtest.";
+    } finally {
+      backtestButton.disabled = false;
+      backtestButton.textContent = "RUN GAS-ADJUSTED BACKTEST ↗";
+    }
+  });
+}
+
 async function refreshTelemetry() {
   try {
     const [statusResponse, transactionsResponse, poolsResponse, v3PoolsResponse] = await Promise.all([
