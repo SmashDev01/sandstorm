@@ -34,7 +34,7 @@ use tokio::{
     sync::RwLock,
 };
 use tokio_tungstenite::{connect_async, tungstenite::Message, WebSocketStream};
-use tower_http::services::ServeDir;
+use tower_http::services::{ServeDir, ServeFile};
 
 #[derive(Clone)]
 pub struct AppState {
@@ -218,7 +218,11 @@ pub fn app(state: AppState) -> Router {
             post(simulate_cross_venue_arbitrage),
         )
         .route("/api/quote/v3/exact-output", post(quote_v3_exact_output))
-        .fallback_service(ServeDir::new("dashboard").append_index_html_on_directories(true))
+        .fallback_service(
+            ServeDir::new("dashboard")
+                .append_index_html_on_directories(true)
+                .not_found_service(ServeFile::new("dashboard/index.html")),
+        )
         .with_state(state)
 }
 
