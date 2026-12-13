@@ -67,14 +67,20 @@ impl HistoryStore {
     fn recent(&self, limit: usize) -> Result<Vec<serde_json::Value>, std::io::Error> {
         let file = OpenOptions::new().read(true).open(&self.path)?;
         let reader = BufReader::new(file);
-        let mut events = Vec::new();
+        let keep = limit.min(5000);
+        let mut events = std::collections::VecDeque::with_capacity(keep);
         for line in reader.lines().map_while(Result::ok) {
             if let Ok(event) = serde_json::from_str::<serde_json::Value>(&line) {
-                events.push(event);
+                if keep == 0 {
+                    continue;
+                }
+                if events.len() == keep {
+                    events.pop_front();
+                }
+                events.push_back(event);
             }
         }
-        let start = events.len().saturating_sub(limit.min(5000));
-        Ok(events.drain(start..).collect())
+        Ok(events.into_iter().collect())
     }
 }
 
