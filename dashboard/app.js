@@ -316,7 +316,7 @@ if (compareForm) {
           : "No complete round-trip quote was available.";
         compareResults.append(best);
         compareResults.hidden = false;
-        compareMessage.textContent = "Simulation complete. Both legs use read-only quotes; inspect the limitations below before interpreting any positive gross return.";
+        compareMessage.textContent = "Simulation complete. V3 legs use QuoterV2 spot quotes; V2 legs use reserve math with an assumed 30 bps fee. Gas is heuristic (QuoterV2 gas estimate + fixed route overhead + 20% margin), not eth_estimateGas. Actual execution cost may differ.";
       } catch (error) {
         compareMessage.textContent = error.message || "Unable to complete round-trip simulation.";
       } finally {
@@ -775,7 +775,7 @@ async function refreshTelemetry() {
           : token === "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"
             ? "USDC" : token.slice(0, 6) + "…";
       edgeValue.innerHTML = formatTokenUnits(bestNet.cycle.net_profit_start_token, decimals) + " <small>" + tokenLabel + "</small>";
-      if (edgeDetail) edgeDetail.textContent = (bestNet.cycle.profitable_after_gas ? "POSITIVE" : "NEGATIVE") + " · gas included · estimate only";
+      if (edgeDetail) edgeDetail.textContent = (bestNet.cycle.profitable_after_gas ? "POSITIVE" : "NEGATIVE") + " · heuristic gas · estimate only";
     } else {
       if (edgeValue) edgeValue.innerHTML = "— <small>START TOKEN</small>";
       const firstFailure = evaluations.find(result => result.error)
