@@ -146,11 +146,33 @@ mod tests {
     #[test]
     fn encodes_router_arguments_in_contract_function_order() {
         let v2_first = encode_executor_calldata(
-            ExecutorRoute::V2ThenV3, A, B, C, D, 3000, 100, 110, 105, 5, 999
-        ).unwrap();
+            ExecutorRoute::V2ThenV3,
+            A,
+            B,
+            C,
+            D,
+            3000,
+            100,
+            110,
+            105,
+            5,
+            999,
+        )
+        .unwrap();
         let v3_first = encode_executor_calldata(
-            ExecutorRoute::V3ThenV2, A, B, C, D, 3000, 100, 110, 105, 5, 999
-        ).unwrap();
+            ExecutorRoute::V3ThenV2,
+            A,
+            B,
+            C,
+            D,
+            3000,
+            100,
+            110,
+            105,
+            5,
+            999,
+        )
+        .unwrap();
         // First ABI address word starts immediately after the 4-byte selector.
         assert_eq!(&v2_first[10..74], format!("{:0>64}", &A[2..]).as_str());
         assert_eq!(&v2_first[74..138], format!("{:0>64}", &B[2..]).as_str());
