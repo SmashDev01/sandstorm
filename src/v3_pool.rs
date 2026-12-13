@@ -115,7 +115,9 @@ pub fn encode_packed_path(tokens: &[String], fees: &[u32]) -> Option<Vec<u8>> {
             path.push(u8::from_str_radix(pair, 16).ok()?);
         }
         if let Some(fee) = fees.get(index) {
-            if *fee > 0x00ff_ffff { return None; }
+            if *fee > 0x00ff_ffff {
+                return None;
+            }
             path.push((fee >> 16) as u8);
             path.push((fee >> 8) as u8);
             path.push(*fee as u8);
@@ -125,16 +127,25 @@ pub fn encode_packed_path(tokens: &[String], fees: &[u32]) -> Option<Vec<u8>> {
 }
 
 /// Builds QuoterV2 quoteExactInput(bytes,uint256) calldata for a multi-hop route.
-pub fn encode_quote_exact_input(tokens: &[String], fees: &[u32], amount_in: &str) -> Option<String> {
+pub fn encode_quote_exact_input(
+    tokens: &[String],
+    fees: &[u32],
+    amount_in: &str,
+) -> Option<String> {
     let amount = amount_in.parse::<u128>().ok()?;
     let path = encode_packed_path(tokens, fees)?;
     let padded_len = path.len().checked_add(31)? / 32 * 32;
     let mut encoded_path = String::with_capacity(padded_len * 2);
-    for byte in &path { encoded_path.push_str(&format!("{byte:02x}")); }
+    for byte in &path {
+        encoded_path.push_str(&format!("{byte:02x}"));
+    }
     encoded_path.push_str(&"0".repeat((padded_len - path.len()) * 2));
     Some(format!(
         "0x{QUOTE_EXACT_INPUT_SELECTOR}{:064x}{:064x}{:064x}{}",
-        64_u64, amount, path.len(), encoded_path
+        64_u64,
+        amount,
+        path.len(),
+        encoded_path
     ))
 }
 
@@ -145,7 +156,9 @@ pub fn decode_quote_exact_input(result: &str) -> Option<(String, String)> {
         return None;
     }
     let amount_out = u128::from_str_radix(raw.get(0..64)?, 16).ok()?.to_string();
-    let gas_estimate = u128::from_str_radix(raw.get(192..256)?, 16).ok()?.to_string();
+    let gas_estimate = u128::from_str_radix(raw.get(192..256)?, 16)
+        .ok()?
+        .to_string();
     Some((amount_out, gas_estimate))
 }
 
@@ -200,9 +213,17 @@ mod tests {
 
     #[test]
     fn decodes_quoter_v2_amount_and_gas_words() {
-        let mut words = vec![format!("{:064x}", 1234_u64), format!("{:064x}", 128_u64), format!("{:064x}", 128_u64), format!("{:064x}", 45678_u64)];
+        let mut words = vec![
+            format!("{:064x}", 1234_u64),
+            format!("{:064x}", 128_u64),
+            format!("{:064x}", 128_u64),
+            format!("{:064x}", 45678_u64),
+        ];
         let result = format!("0x{}", words.join(""));
-        assert_eq!(decode_quote_exact_input(&result), Some(("1234".to_owned(), "45678".to_owned())));
+        assert_eq!(
+            decode_quote_exact_input(&result),
+            Some(("1234".to_owned(), "45678".to_owned()))
+        );
     }
 
     #[test]
