@@ -32,7 +32,7 @@ async function evaluateOpportunityCandidates(candidates) {
     return decoded && decoded.amount_semantics === "exact_input"
       && Array.isArray(decoded.token_path) && decoded.token_path.length === 2
       && parseRawAmount(decoded.amount_specified);
-  }).slice(0, 2);
+  }).slice(0, 6);
   const results = await Promise.all(eligible.map(async candidate => {
     const decoded = candidate.decoded_swap;
     try {
