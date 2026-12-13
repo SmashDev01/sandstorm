@@ -124,6 +124,12 @@ async fn discover_candidate_pools(
         let result = eth_call(&mut socket, request_id, UNISWAP_V2_FACTORY, &calldata).await?;
         request_id += 1;
         let Some(pair_address) = decode_pair_address(&result).flatten() else {
+            tracing::debug!(
+                transaction_hash,
+                token_in,
+                token_out,
+                "no Uniswap V2 factory pair exists for observed swap hop"
+            );
             continue;
         };
         let token0_call =
@@ -172,6 +178,15 @@ async fn discover_candidate_pools(
         let Some((reserve0, reserve1, reserve_timestamp)) = decode_reserves(&reserves_call) else {
             continue;
         };
+        tracing::info!(
+            transaction_hash,
+            pair_address,
+            token_in,
+            token_out,
+            reserve0,
+            reserve1,
+            "verified Uniswap V2 pair snapshot discovered"
+        );
         record_pool(
             state,
             PoolSnapshot {
