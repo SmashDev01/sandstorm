@@ -8,7 +8,8 @@ mod transaction;
 mod v3_pool;
 
 use api::{
-    record_opportunity, record_pool, record_transaction, record_v2_venue_lookup, record_v3_pool,
+    record_opportunity, record_pool, record_transaction, record_v2_swap_decode,
+    record_v2_venue_lookup, record_v3_pool,
     serve, set_connected, AppState, DashboardSnapshot, HistoryStore,
 };
 use futures_util::{SinkExt, StreamExt};
@@ -454,6 +455,15 @@ async fn observe_pending_transactions(
                                         info!(transaction_hash = %hash, protocol = %candidate.protocol_hint, selector = %candidate.selector, "swap activity candidate screened");
                                         record_opportunity(&state, candidate.clone()).await;
                                         if let Some(decoded) = candidate.decoded_swap {
+                                            if candidate.protocol_hint == "v2-compatible-router" {
+                                                record_v2_swap_decode(
+                                                    &state,
+                                                    &candidate.selector,
+                                                    &decoded.method,
+                                                    &decoded.token_path,
+                                                )
+                                                .await;
+                                            }
                                             let path = decoded.token_path;
                                             let fee_tiers = decoded.fee_tiers;
                                             let endpoint = endpoint.to_owned();

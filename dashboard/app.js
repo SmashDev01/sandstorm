@@ -440,6 +440,35 @@ async function refreshTelemetry() {
     const pools = await poolsResponse.json();
     const v3Pools = await v3PoolsResponse.json();
     document.getElementById("tx-count").textContent = Number(status.total_notifications).toLocaleString();
+    const decodeDiagnostics = document.getElementById("v2-swap-decode-diagnostics");
+    if (decodeDiagnostics) {
+      const decodes = Array.isArray(status.v2_swap_decodes) ? status.v2_swap_decodes : [];
+      if (decodes.length) {
+        decodeDiagnostics.replaceChildren();
+        const table = document.createElement("table");
+        table.innerHTML = "<thead><tr><th>DECODED V2 METHOD</th><th>SELECTOR</th><th>DECODE COUNT</th><th>LAST TOKEN PATH</th></tr></thead>";
+        const body = document.createElement("tbody");
+        for (const metric of decodes) {
+          const row = document.createElement("tr");
+          const values = [
+            metric.method,
+            metric.selector,
+            Number(metric.decoded_count).toLocaleString(),
+            Array.isArray(metric.last_token_path) ? metric.last_token_path.map(address => String(address).slice(0, 8) + "…" + String(address).slice(-6)).join(" → ") : "—"
+          ];
+          for (const value of values) {
+            const cell = document.createElement("td");
+            cell.textContent = String(value);
+            row.append(cell);
+          }
+          body.append(row);
+        }
+        table.append(body);
+        decodeDiagnostics.append(table);
+      } else {
+        decodeDiagnostics.textContent = "No supported V2 router calldata decoded yet. This is separate from factory pair lookup results.";
+      }
+    }
     const venueDiagnostics = document.getElementById("v2-venue-diagnostics");
     if (venueDiagnostics) {
       const metrics = Array.isArray(status.v2_venue_metrics) ? status.v2_venue_metrics : [];

@@ -95,6 +95,15 @@ pub struct DashboardSnapshot {
     pub pools: Vec<PoolSnapshot>,
     pub v3_pools: Vec<V3PoolSnapshot>,
     pub v2_venue_metrics: Vec<V2VenueMetrics>,
+    pub v2_swap_decodes: Vec<V2SwapDecodeMetrics>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct V2SwapDecodeMetrics {
+    pub selector: String,
+    pub method: String,
+    pub decoded_count: u64,
+    pub last_token_path: Vec<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -1840,6 +1849,36 @@ pub async fn record_transaction(
     }
 }
 
+pub async fn record_v2_swap_decode(
+    state: &AppState,
+    selector: &str,
+    method: &str,
+    token_path: &[String],
+) {
+    let mut snapshot = state.dashboard.write().await;
+    let metrics = if let Some(metrics) = snapshot
+        .v2_swap_decodes
+        .iter_mut()
+        .find(|item| item.selector.eq_ignore_ascii_case(selector))
+    {
+        metrics
+    } else {
+        snapshot.v2_swap_decodes.push(V2SwapDecodeMetrics {
+            selector: selector.to_ascii_lowercase(),
+            method: method.to_owned(),
+            decoded_count: 0,
+            last_token_path: Vec::new(),
+        });
+        snapshot
+            .v2_swap_decodes
+            .last_mut()
+            .expect("V2 decode metric inserted")
+    };
+    metrics.method = method.to_owned();
+    metrics.decoded_count += 1;
+    metrics.last_token_path = token_path.to_vec();
+}
+
 pub async fn record_v2_venue_lookup(
     state: &AppState,
     venue: &str,
@@ -2576,6 +2615,22 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn v2_swap_decode_metrics_track_method_and_last_path() {
+        let state = test_state();
+        let path = vec![
+            "0x0000000000000000000000000000000000000001".to_owned(),
+            "0x0000000000000000000000000000000000000002".to_owned(),
+        ];
+        record_v2_swap_decode(&state, "0x5c11d795", "swapExactTokensForTokensSupportingFeeOnTransferTokens", &path).await;
+        record_v2_swap_decode(&state, "0x5c11d795", "swapExactTokensForTokensSupportingFeeOnTransferTokens", &path).await;
+        let Json(snapshot) = status(State(state)).await;
+        assert_eq!(snapshot.v2_swap_decodes.len(), 1);
+        assert_eq!(snapshot.v2_swap_decodes[0].decoded_count, 2);
+        assert_eq!(snapshot.v2_swap_decodes[0].last_token_path, path);
+        assert_eq!(snapshot.v2_swap_decodes[0].selector, "0x5c11d795");
+    }
+
+    #[tokio::test]
     async fn status_starts_offline_with_zeroed_counters() {
         let state = test_state();
         let Json(snapshot) = status(State(state)).await;
@@ -2584,6 +2639,7 @@ mod tests {
         assert_eq!(snapshot.unique_transactions, 0);
         assert!(snapshot.latest_transactions.is_empty());
         assert!(snapshot.v2_venue_metrics.is_empty());
+        assert!(snapshot.v2_swap_decodes.is_empty());
     }
 
     #[tokio::test]
