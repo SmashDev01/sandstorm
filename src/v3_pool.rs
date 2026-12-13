@@ -195,7 +195,7 @@ mod tests {
         let tokens = vec![address(1), address(2)];
         let call = encode_quote_exact_input(&tokens, &[3000], "1000").unwrap();
         assert!(call.starts_with("0xcdca1753"));
-        assert_eq!(call.len(), 2 + 8 + 64 * 4 + 128);
+        assert_eq!(call.len(), 2 + 8 + 64 * 3 + 128);
     }
 
     #[test]
