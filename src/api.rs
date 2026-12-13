@@ -1841,7 +1841,7 @@ async fn simulate_cross_venue_arbitrage(
             } else {
                 format!("-{}", gross_profit.unsigned_abs().saturating_add(cost))
             };
-            cycle.profitable_after_gas = net.parse::<i128>().ok().is_some_and(|value| value > 0);
+            cycle.profitable_after_gas = Some(net.parse::<i128>().ok().is_some_and(|value| value > 0));
             cycle.net_profit_start_token = Some(net);
         } else {
             cycle.gas_conversion_error =
