@@ -732,9 +732,7 @@ async function refreshTelemetry() {
         ? "No complete fresh quote + gas conversion"
         : "Waiting for an evaluable exact-input route";
     }
-    if (candidateDetail) candidateDetail.textContent = decodedCount + " decoded · screening only";
-    if (edgeValue) edgeValue.innerHTML = "— <small>ETH</small>";
-    if (edgeDetail) edgeDetail.textContent = "NOT CALCULATED · evaluator not connected";
+    if (candidateDetail) candidateDetail.textContent = decodedCount + " decoded · evaluator checked";
     const opportunityFeed = document.getElementById("opportunity-feed");
     if (opportunityFeed) {
       opportunityFeed.replaceChildren();
