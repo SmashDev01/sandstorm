@@ -2263,6 +2263,26 @@ mod tests {
         let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(value["imported"], 1);
 
+        let duplicate_response = app(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/history/import")
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"events":[{"event_type":"v2_pool_snapshot","recorded_at_unix_secs":123,"data":{"pair_address":"0xabc"}}]}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(duplicate_response.status(), StatusCode::OK);
+        let duplicate_body = to_bytes(duplicate_response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let duplicate_value: serde_json::Value =
+            serde_json::from_slice(&duplicate_body).unwrap();
+        assert_eq!(duplicate_value["imported"], 0);
+        assert_eq!(duplicate_value["skipped_duplicates"], 1);
+
         let response = app(state)
             .oneshot(
                 Request::builder()
