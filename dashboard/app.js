@@ -513,7 +513,11 @@ if (exportHistoryButton) {
   });
 }
 
+let telemetryRefreshInFlight = false;
+
 async function refreshTelemetry() {
+  if (telemetryRefreshInFlight) return;
+  telemetryRefreshInFlight = true;
   try {
     const [statusResponse, transactionsResponse, poolsResponse, v3PoolsResponse] = await Promise.all([
       fetch("/api/status", { cache: "no-store" }),
@@ -679,7 +683,16 @@ async function refreshTelemetry() {
       document.getElementById("feed-count").textContent = transactions.length + " EVENTS";
     }
   } catch (_) {
-    // Static preview mode remains usable when the API is not running.
+    const network = document.querySelector(".network-pill");
+    const health = document.querySelector("#network .health-badge");
+    const notice = document.querySelector(".notice p");
+    const tag = document.querySelector(".demo-tag");
+    if (network) network.innerHTML = '<span class="pulse amber"></span> API UNAVAILABLE';
+    if (health) health.textContent = "● TELEMETRY STALE";
+    if (notice) notice.textContent = "The dashboard could not refresh one or more telemetry endpoints. Displayed values may be stale; retrying automatically.";
+    if (tag) tag.textContent = "STALE TELEMETRY";
+  } finally {
+    telemetryRefreshInFlight = false;
   }
 }
 refreshTelemetry();
