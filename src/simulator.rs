@@ -159,7 +159,7 @@ mod tests {
         request.first_reserve_out = 220_000;
         request.second_reserve_in = 200_000;
         request.second_reserve_out = 110_000;
-        request.gas_cost_start_token = 100;
+        request.gas_cost_start_token = 250;
         request.safety_margin_bps = 1_000;
         let result = estimate_v2_round_trip(&request).unwrap();
         assert!(result.gross_pnl.parse::<i128>().unwrap() > 0);
