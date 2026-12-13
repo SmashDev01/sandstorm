@@ -237,7 +237,6 @@ struct HistoryV2BacktestRequest {
     safety_margin_bps: u16,
 }
 
-fn default_v2_fee_bps() -> u16 { 30 }
 
 async fn backtest_history_v2(
     State(state): State<AppState>,
