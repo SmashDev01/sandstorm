@@ -398,6 +398,93 @@ if (historyV2Form) {
   });
 }
 
+const roundTripForm = document.getElementById("v2-roundtrip-form");
+if (roundTripForm) {
+  const runButton = document.getElementById("run-v2-roundtrip");
+  const message = document.getElementById("v2-roundtrip-message");
+  const results = document.getElementById("v2-roundtrip-results");
+  const rawFields = [
+    ["amount_in", "rt-amount-in"],
+    ["first_reserve_in", "rt-r1-in"],
+    ["first_reserve_out", "rt-r1-out"],
+    ["second_reserve_in", "rt-r2-in"],
+    ["second_reserve_out", "rt-r2-out"],
+    ["gas_cost_start_token", "rt-gas"]
+  ];
+  roundTripForm.addEventListener("submit", async event => {
+    event.preventDefault();
+    if (!roundTripForm.reportValidity()) return;
+    const body = {};
+    for (const [key, id] of rawFields) {
+      const value = document.getElementById(id).value.trim();
+      if (!/^[0-9]+$/.test(value) || BigInt(value) <= 0n && key !== "gas_cost_start_token") {
+        message.textContent = key + " must be a positive integer in raw units.";
+        return;
+      }
+      body[key] = value;
+    }
+    body.first_fee_bps = Number(document.getElementById("rt-fee-1").value);
+    body.second_fee_bps = Number(document.getElementById("rt-fee-2").value);
+    body.safety_margin_bps = Number(document.getElementById("rt-safety").value);
+    body.first_snapshot_age_secs = Number(document.getElementById("rt-age-1").value);
+    body.second_snapshot_age_secs = Number(document.getElementById("rt-age-2").value);
+    body.max_snapshot_age_secs = Number(document.getElementById("rt-max-age").value);
+    if (![body.first_fee_bps, body.second_fee_bps].every(n => Number.isInteger(n) && n >= 0 && n < 10000) ||
+        !Number.isInteger(body.safety_margin_bps) || body.safety_margin_bps < 0 || body.safety_margin_bps > 10000 ||
+        ![body.first_snapshot_age_secs, body.second_snapshot_age_secs, body.max_snapshot_age_secs].every(n => Number.isInteger(n) && n >= 0) ||
+        body.max_snapshot_age_secs === 0) {
+      message.textContent = "Fee, safety margin or snapshot-age inputs are outside the permitted range.";
+      return;
+    }
+    runButton.disabled = true;
+    runButton.textContent = "CALCULATING…";
+    message.textContent = "Running the read-only two-pool estimate…";
+    results.hidden = true;
+    results.replaceChildren();
+    try {
+      const response = await fetch("/api/arbitrage/simulate-v2", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        cache: "no-store",
+        body: JSON.stringify(body)
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.error || payload.message || "Simulation failed (HTTP " + response.status + ").");
+      const rows = [
+        ["Intermediate amount", payload.intermediate_amount],
+        ["Returned amount", payload.amount_returned],
+        ["Gross PnL", payload.gross_pnl],
+        ["Gas cost", payload.gas_cost_start_token],
+        ["Gas with safety margin", payload.padded_gas_cost],
+        ["Estimated net PnL", payload.net_pnl],
+        ["Profitable after costs", payload.profitable_after_costs ? "YES · MODEL ESTIMATE" : "NO · MODEL ESTIMATE"],
+        ["Execution mode", "SIMULATION ONLY"]
+      ];
+      for (const [label, value] of rows) {
+        const row = document.createElement("div");
+        row.className = "compare-result-row";
+        const name = document.createElement("span");
+        name.textContent = label;
+        const amount = document.createElement("strong");
+        amount.textContent = String(value ?? "—");
+        row.append(name, amount);
+        results.append(row);
+      }
+      const note = document.createElement("p");
+      note.className = "compare-disclaimer";
+      note.textContent = payload.limitations || "Caller-supplied assumptions; not an executable quote.";
+      results.append(note);
+      results.hidden = false;
+      message.textContent = "Estimate complete. A positive result is not proof of a realizable or executable arbitrage.";
+    } catch (error) {
+      message.textContent = error.message || "Unable to calculate round trip.";
+    } finally {
+      runButton.disabled = false;
+      runButton.textContent = "CALCULATE COST-ADJUSTED ROUND TRIP ↗";
+    }
+  });
+}
+
 const exportHistoryButton = document.getElementById("export-history");
 if (exportHistoryButton) {
   exportHistoryButton.addEventListener("click", async () => {
