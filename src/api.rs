@@ -1585,14 +1585,14 @@ where
     for (index, fee_tier) in [100_u32, 500, 3000, 10000].into_iter().enumerate() {
         let pool_data = encode_get_pool(token_in, token_out, fee_tier)
             .ok_or_else(|| "Invalid token pair for V3 factory lookup".to_owned())?;
-        let pool_result = rpc_eth_call(socket, 12000 + index as u64 * 4,
+        let pool_result = rpc_eth_call(socket, 12000 + index as u64 * 5,
             UNISWAP_V3_FACTORY, &pool_data).await?;
         let Some(pool_address) = decode_pool_address(&pool_result).flatten() else { continue; };
-        let token0_result = rpc_eth_call(socket, 12001 + index as u64 * 4,
+        let token0_result = rpc_eth_call(socket, 12001 + index as u64 * 5,
             &pool_address, "0x0dfe1681").await?;
-        let token1_result = rpc_eth_call(socket, 12002 + index as u64 * 4,
+        let token1_result = rpc_eth_call(socket, 12002 + index as u64 * 5,
             &pool_address, "0xd21220a7").await?;
-        let liquidity_result = rpc_eth_call(socket, 12003 + index as u64 * 4,
+        let liquidity_result = rpc_eth_call(socket, 12003 + index as u64 * 5,
             &pool_address, &encode_liquidity()).await?;
         let (Some(token0), Some(token1), Some(liquidity)) = (
             decode_token_address(&token0_result),
@@ -1600,7 +1600,7 @@ where
             decode_liquidity(&liquidity_result),
         ) else { continue; };
         if liquidity.parse::<u128>().unwrap_or(0) == 0 { continue; }
-        let slot0_result = rpc_eth_call(socket, 12004 + index as u64 * 4,
+        let slot0_result = rpc_eth_call(socket, 12004 + index as u64 * 5,
             &pool_address, &encode_slot0()).await?;
         let Some((sqrt_price_x96, tick)) = decode_slot0(&slot0_result) else { continue; };
         discovered.push(V3PoolSnapshot {
