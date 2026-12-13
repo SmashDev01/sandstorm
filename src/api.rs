@@ -6,8 +6,10 @@ use crate::{
     quote::constant_product_amount_out,
     simulator::{estimate_v2_round_trip, V2RoundTripInput},
     v3_pool::{
-        decode_quote_exact_input, decode_quote_exact_output, encode_quote_exact_input,
-        encode_quote_exact_output, V3PoolSnapshot, UNISWAP_V3_QUOTER_V2,
+        decode_liquidity, decode_pool_address, decode_quote_exact_input, decode_quote_exact_output,
+        decode_slot0, decode_token_address, encode_get_pool, encode_liquidity, encode_quote_exact_input,
+        encode_quote_exact_output, encode_slot0, V3PoolSnapshot, UNISWAP_V3_FACTORY,
+        UNISWAP_V3_QUOTER_V2,
     },
 };
 use axum::{
@@ -1124,6 +1126,18 @@ async fn compare_cross_protocol(
         ));
     }
 
+    // Refresh the requested pair directly against the V3 factory at evaluation time.
+    // This avoids depending on a matching pending transaction having triggered background discovery.
+    let discovery_endpoint = std::env::var("ETH_WS_URL").ok()
+        .filter(|value| !value.trim().is_empty())
+        .ok_or((StatusCode::SERVICE_UNAVAILABLE, "ETH_WS_URL is not configured".to_owned()))?;
+    let (mut discovery_socket, _) = connect_async(&discovery_endpoint).await.map_err(|error| (
+        StatusCode::BAD_GATEWAY, format!("V3 discovery RPC connection failed: {error}")))?;
+    let _ = discover_v3_pair_on_demand(
+        &mut discovery_socket, &state, &request.token_in, &request.token_out
+    ).await;
+    drop(discovery_socket);
+
     let snapshot = state.dashboard.read().await;
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -1517,6 +1531,108 @@ fn signed_profit(returned: u128, amount_in: u128) -> String {
     } else {
         format!("-{}", amount_in - returned)
     }
+}
+
+async fn rpc_eth_call<S>(
+    socket: &mut WebSocketStream<S>,
+    request_id: u64,
+    to: &str,
+    calldata: &str,
+) -> Result<String, String>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    let request = eth_call_request(request_id, to, calldata)
+        .ok_or_else(|| "Could not construct pool-discovery eth_call".to_owned())?;
+    socket.send(Message::Text(request.to_string().into())).await
+        .map_err(|error| format!("Pool-discovery RPC send failed: {error}"))?;
+    loop {
+        let message = socket.next().await
+            .ok_or_else(|| "RPC closed during pool discovery".to_owned())?
+            .map_err(|error| format!("Pool-discovery RPC receive failed: {error}"))?;
+        match message {
+            Message::Text(text) => {
+                let response: serde_json::Value = serde_json::from_str(&text)
+                    .map_err(|error| format!("Invalid pool-discovery RPC JSON: {error}"))?;
+                if response.get("id").and_then(serde_json::Value::as_u64) != Some(request_id) {
+                    continue;
+                }
+                if let Some(error) = response.get("error") {
+                    return Err(format!("Pool-discovery eth_call failed: {error}"));
+                }
+                return response.get("result").and_then(serde_json::Value::as_str)
+                    .map(str::to_owned)
+                    .ok_or_else(|| "Pool-discovery RPC response omitted result".to_owned());
+            }
+            Message::Ping(payload) => socket.send(Message::Pong(payload)).await
+                .map_err(|error| format!("Pool-discovery pong failed: {error}"))?,
+            Message::Close(_) => return Err("RPC closed during pool discovery".to_owned()),
+            _ => {}
+        }
+    }
+}
+
+async fn discover_v3_pair_on_demand<S>(
+    socket: &mut WebSocketStream<S>,
+    state: &AppState,
+    token_in: &str,
+    token_out: &str,
+) -> Result<usize, String>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    let mut discovered = Vec::new();
+    for (index, fee_tier) in [100_u32, 500, 3000, 10000].into_iter().enumerate() {
+        let pool_data = encode_get_pool(token_in, token_out, fee_tier)
+            .ok_or_else(|| "Invalid token pair for V3 factory lookup".to_owned())?;
+        let pool_result = rpc_eth_call(socket, 12000 + index as u64 * 4,
+            UNISWAP_V3_FACTORY, &pool_data).await?;
+        let Some(pool_address) = decode_pool_address(&pool_result).flatten() else { continue; };
+        let token0_result = rpc_eth_call(socket, 12001 + index as u64 * 4,
+            &pool_address, "0x0dfe1681").await?;
+        let token1_result = rpc_eth_call(socket, 12002 + index as u64 * 4,
+            &pool_address, "0xd21220a7").await?;
+        let liquidity_result = rpc_eth_call(socket, 12003 + index as u64 * 4,
+            &pool_address, &encode_liquidity()).await?;
+        let (Some(token0), Some(token1), Some(liquidity)) = (
+            decode_token_address(&token0_result),
+            decode_token_address(&token1_result),
+            decode_liquidity(&liquidity_result),
+        ) else { continue; };
+        if liquidity.parse::<u128>().unwrap_or(0) == 0 { continue; }
+        let slot0_result = rpc_eth_call(socket, 12004 + index as u64 * 4,
+            &pool_address, &encode_slot0()).await?;
+        let Some((sqrt_price_x96, tick)) = decode_slot0(&slot0_result) else { continue; };
+        discovered.push(V3PoolSnapshot {
+            transaction_hash: "on_demand_evaluator_discovery".to_owned(),
+            token_in: token_in.to_owned(),
+            token_out: token_out.to_owned(),
+            pool_address,
+            token0,
+            token1,
+            token0_decimals: None,
+            token1_decimals: None,
+            fee_tier,
+            sqrt_price_x96,
+            tick,
+            liquidity,
+            observed_at_unix_secs: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs(),
+        });
+    }
+    let count = discovered.len();
+    if count > 0 {
+        let mut snapshot = state.dashboard.write().await;
+        for pool in discovered {
+            if let Some(existing) = snapshot.v3_pools.iter_mut().find(|item|
+                item.pool_address.eq_ignore_ascii_case(&pool.pool_address)) {
+                *existing = pool;
+            } else {
+                snapshot.v3_pools.push(pool);
+            }
+        }
+    }
+    Ok(count)
 }
 
 async fn simulate_cross_venue_arbitrage(
