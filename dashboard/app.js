@@ -41,24 +41,40 @@ async function evaluateOpportunityCandidates(candidates, pools, v3Pools) {
     return (v2Matches.length > 0 && v3Matches.length > 0)
       || new Set(v3Matches.map(pool => String(pool.pool_address || "").toLowerCase())).size >= 2;
   };
-  const eligible = candidates.filter(candidate => {
+
+  // Market-driven baseline simulations do not wait for a pending swap.
+  // 0.1 WETH is a fixed read-only test size, not an execution instruction.
+  const weth = "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2";
+  const marketTests = [
+    { token_in: weth, token_out: "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48", amount_in: "100000000000000000", source: "market baseline · WETH/USDC" },
+    { token_in: weth, token_out: "0xdac17f958d2ee523a2206206994597c13d831ec7", amount_in: "100000000000000000", source: "market baseline · WETH/USDT" }
+  ].filter(test => hasMarketRoute(test.token_in, test.token_out));
+
+  const pendingTests = candidates.filter(candidate => {
     const decoded = candidate && candidate.decoded_swap;
     return decoded && decoded.amount_semantics === "exact_input"
       && Array.isArray(decoded.token_path) && decoded.token_path.length === 2
       && parseRawAmount(decoded.amount_specified)
       && hasMarketRoute(decoded.token_path[0], decoded.token_path[1]);
-  }).slice(0, 6);
-  const results = await Promise.all(eligible.map(async candidate => {
-    const decoded = candidate.decoded_swap;
+  }).slice(0, 6).map(candidate => ({
+    token_in: candidate.decoded_swap.token_path[0],
+    token_out: candidate.decoded_swap.token_path[1],
+    amount_in: parseRawAmount(candidate.decoded_swap.amount_specified),
+    source: "pending transaction",
+    hash: candidate.hash
+  }));
+
+  const tests = [...marketTests, ...pendingTests];
+  const results = await Promise.all(tests.map(async test => {
     try {
       const response = await fetch("/api/arbitrage/simulate", {
         method: "POST",
         headers: { "content-type": "application/json" },
         cache: "no-store",
         body: JSON.stringify({
-          token_in: decoded.token_path[0],
-          token_out: decoded.token_path[1],
-          amount_in: parseRawAmount(decoded.amount_specified),
+          token_in: test.token_in,
+          token_out: test.token_out,
+          amount_in: test.amount_in,
           v2_fee_bps: 30
         })
       });
@@ -69,14 +85,14 @@ async function evaluateOpportunityCandidates(candidates, pools, v3Pools) {
         const message = payload && typeof payload === "object"
           ? (payload.error || payload.message || responseText)
           : String(payload || "No fresh cross-venue route");
-        return { hash: candidate.hash, error: message };
+        return { hash: test.hash, token_in: test.token_in, source: test.source, error: message };
       }
       if (!payload || typeof payload !== "object") {
-        return { hash: candidate.hash, error: "Evaluator returned an unreadable response" };
+        return { hash: test.hash, token_in: test.token_in, source: test.source, error: "Evaluator returned an unreadable response" };
       }
-      return { hash: candidate.hash, token_in: decoded.token_path[0], ...payload };
+      return { hash: test.hash, token_in: test.token_in, source: test.source, ...payload };
     } catch (error) {
-      return { hash: candidate.hash, error: "Evaluator request failed" };
+      return { hash: test.hash, token_in: test.token_in, source: test.source, error: "Evaluator request failed" };
     }
   }));
   cachedOpportunityEvaluations = results;
