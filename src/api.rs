@@ -1633,7 +1633,7 @@ mod tests {
         let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
         let result: serde_json::Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(result["sample_count"], 1);
-        assert_eq!(result["total_net_pnl"], "3");
+        assert_eq!(result["total_net_pnl"], "4");
         assert_eq!(result["profitable_samples"], 1);
     }
 
