@@ -1,0 +1,29 @@
+name: Solidity compile
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "contracts/**/*.sol"
+      - ".github/workflows/solidity.yml"
+  pull_request:
+    paths:
+      - "contracts/**/*.sol"
+      - ".github/workflows/solidity.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Compile executor with pinned solc
+        run: |
+          mkdir -p /tmp/sandstorm-solc
+          npx --yes solc@0.8.24 --bin --abi contracts/SandstormArbitrageExecutor.sol -o /tmp/sandstorm-solc
+          test -s /tmp/sandstorm-solc/contracts_SandstormArbitrageExecutor_sol_SandstormArbitrageExecutor.bin
