@@ -47,7 +47,7 @@
       </section>
       <section class="panel" id="opportunities">
         <div class="panel-head"><div><div class="panel-kicker">READ-ONLY SCREENING</div><h2>Swap candidate feed</h2></div><span class="health-badge">NO EXECUTION</span></div>
-        <p class="muted">Supported router swaps decoded from pending transactions, ordered as a numbered feed. A screened swap is not an arbitrage signal. Net edge is not calculated yet: route pricing and gas-normalized evaluation are not connected.</p>
+        <p class="muted">Supported router swaps decoded from pending transactions, ordered as a numbered feed. A screened swap is not an arbitrage signal. Net edge is a heuristic estimate; exact router gas is only available when a complete transaction context (sender, router, calldata and value) is supplied to the read-only gas estimator.</p>
         <div id="opportunity-feed" class="venue-grid"><div class="empty-state"><strong>Waiting for opportunity feed</strong><span>Candidate transactions will appear here.</span></div></div>
       </section>
       <section class="content-grid">
