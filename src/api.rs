@@ -317,8 +317,7 @@ async fn backtest_history_v2(
     let mut matched_snapshots = 0usize;
     for event in events {
         let event_type = event.get("event_type").and_then(serde_json::Value::as_str);
-        if event_type != Some("v2_pool_snapshot")
-            && event_type != Some("uniswap_v2_pool_snapshot")
+        if event_type != Some("v2_pool_snapshot") && event_type != Some("uniswap_v2_pool_snapshot")
         {
             continue;
         }
