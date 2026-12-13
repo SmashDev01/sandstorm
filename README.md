@@ -89,3 +89,15 @@ The API exposes `POST /api/gas/estimate` for Ethereum JSON-RPC `eth_estimateGas`
 ```
 
 The example addresses and calldata are placeholders, not a runnable swap. A successful result estimates gas only for the exact supplied transaction fields and the RPC node's latest state. The node may reject a simulation if the sender lacks ETH, token balance, or allowance, or if the calldata would revert. This endpoint does not construct router calldata, guarantee future execution, sign, or submit transactions. The dashboard's cross-venue cycle gas remains explicitly heuristic until a supported route builder supplies the actual router call and sender context.
+
+
+## Atomic executor contract (not deployed)
+
+`contracts/SandstormArbitrageExecutor.sol` contains an owner-controlled, pre-funded two-venue executor for V2→V3 and V3→V2 routes. It:
+- only calls router addresses explicitly approved by the owner;
+- uses fixed, typed V2 `swapExactTokensForTokens` and V3 `exactInputSingle` interfaces (no arbitrary call target or calldata);
+- enforces per-leg minimum outputs, a deadline, and a minimum final profit in the starting token;
+- reverts the entire transaction if either leg fails or the minimum profit is not achieved;
+- allows only the owner to execute routes or withdraw tokens.
+
+The contract is source code only. It has **not** been deployed, funded, audited, or tested against a live mainnet route. The Solidity CI workflow compiles it with solc 0.8.24; compilation is not a security audit or proof of profitable execution. Before any deployment, verify router addresses for the target chain, test with fork-based tests, review token compatibility (fee-on-transfer/rebasing tokens are not supported), and obtain an independent contract audit. Do not fund or approve routers until those checks are complete. No private key is stored by Sandstorm.
