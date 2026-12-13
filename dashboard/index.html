@@ -83,6 +83,28 @@
         <div id="compare-results" class="compare-results" hidden></div>
         <div class="compare-disclaimer">Gross output comparison only. Excludes gas conversion, gas price, token transfer taxes, slippage after observation, MEV competition and execution risk. V2 fee is an assumption, not verified per pair. No transaction is signed or sent.</div>
       </section>
+      <section class="panel backtest-panel" id="v2-roundtrip-simulator">
+        <div class="panel-heading"><div><div class="panel-kicker">TWO-POOL CONSTANT PRODUCT MODEL</div><h2>V2 round-trip simulator</h2></div><span class="health-badge">READ-ONLY</span></div>
+        <p class="compare-intro">Enter two pool reserve snapshots in route order. Reserves and gas cost must be expressed in the appropriate raw token units; gas cost must be converted to the starting token by the operator.</p>
+        <form id="v2-roundtrip-form" class="compare-form">
+          <label>Amount in · raw starting-token units<input id="rt-amount-in" inputmode="numeric" value="1000000" pattern="[0-9]+" required></label>
+          <label>Pool 1 reserve in<input id="rt-r1-in" inputmode="numeric" value="100000000" pattern="[0-9]+" required></label>
+          <label>Pool 1 reserve out<input id="rt-r1-out" inputmode="numeric" value="110000000" pattern="[0-9]+" required></label>
+          <label>Pool 2 reserve in<input id="rt-r2-in" inputmode="numeric" value="110000000" pattern="[0-9]+" required></label>
+          <label>Pool 2 reserve out<input id="rt-r2-out" inputmode="numeric" value="102000000" pattern="[0-9]+" required></label>
+          <label>Pool 1 fee · bps<input id="rt-fee-1" type="number" min="0" max="9999" value="30" required></label>
+          <label>Pool 2 fee · bps<input id="rt-fee-2" type="number" min="0" max="9999" value="30" required></label>
+          <label>Gas cost · raw starting-token units<input id="rt-gas" inputmode="numeric" value="0" pattern="[0-9]+" required></label>
+          <label>Safety margin · bps<input id="rt-safety" type="number" min="0" max="10000" value="1500" required></label>
+          <label>Pool 1 snapshot age · seconds<input id="rt-age-1" type="number" min="0" value="2" required></label>
+          <label>Pool 2 snapshot age · seconds<input id="rt-age-2" type="number" min="0" value="2" required></label>
+          <label>Maximum snapshot age · seconds<input id="rt-max-age" type="number" min="1" value="30" required></label>
+          <button class="compare-submit" id="run-v2-roundtrip" type="submit">CALCULATE COST-ADJUSTED ROUND TRIP ↗</button>
+        </form>
+        <div id="v2-roundtrip-message" class="compare-message" role="status" aria-live="polite">Example values are illustrative only. Replace them with current, correctly oriented reserves before interpreting results.</div>
+        <div id="v2-roundtrip-results" class="compare-results" hidden></div>
+        <div class="compare-disclaimer">The model assumes two sequential constant-product swaps and caller-supplied fees, reserve ages and gas conversion. It does not verify that the pools form a real route or that reserves are contemporaneous. No signing or submission.</div>
+      </section>
       <section class="panel backtest-panel" id="historical-v2-replay">
         <div class="panel-heading"><div><div class="panel-kicker">OBSERVED RESERVE ARCHIVE</div><h2>Historical V2 replay</h2></div><span class="health-badge">RECORDED DATA ONLY</span></div>
         <p class="compare-intro">Replay recorded V2 reserve snapshots for a token pair. This only becomes useful after the observer has captured matching V2 pools.</p>
