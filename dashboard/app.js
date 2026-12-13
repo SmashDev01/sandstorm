@@ -699,8 +699,10 @@ async function refreshTelemetry() {
       .filter(cycle => cycle.net_profit_start_token !== null && cycle.net_profit_start_token !== undefined)
       .map(cycle => ({ result, cycle })));
     const bestNet = netCandidates.sort((a, b) => {
-      const left = BigInt(a.cycle.net_profit_start_token);
-      const right = BigInt(b.cycle.net_profit_start_token);
+      // Compare percentage return, not raw token units across different assets.
+      const scale = 10n ** 18n;
+      const left = BigInt(a.cycle.net_profit_start_token) * scale / BigInt(a.result.amount_in);
+      const right = BigInt(b.cycle.net_profit_start_token) * scale / BigInt(b.result.amount_in);
       return left > right ? -1 : left < right ? 1 : 0;
     })[0];
     if (bestNet && edgeValue) {
