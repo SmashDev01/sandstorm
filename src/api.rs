@@ -1864,7 +1864,10 @@ pub async fn record_v2_venue_lookup(
             last_lookup_unix_secs: None,
             last_pair_address: None,
         });
-        snapshot.v2_venue_metrics.last_mut().expect("venue metric inserted")
+        snapshot
+            .v2_venue_metrics
+            .last_mut()
+            .expect("venue metric inserted")
     };
     match outcome {
         "attempt" => metrics.lookup_attempts += 1,
@@ -2536,6 +2539,40 @@ mod tests {
             .unwrap();
         assert_eq!(response.status(), axum::http::StatusCode::BAD_REQUEST);
     }
+    #[tokio::test]
+    async fn v2_venue_metrics_distinguish_no_pair_verified_and_rpc_failures() {
+        let state = test_state();
+        let factory = "0xc0aee478e3658e2610c5f7a4a2e1777ce9e4f2ac";
+        record_v2_venue_lookup(&state, "SushiSwap V2", factory, "attempt", None).await;
+        record_v2_venue_lookup(&state, "SushiSwap V2", factory, "no_pair", None).await;
+        record_v2_venue_lookup(&state, "SushiSwap V2", factory, "attempt", None).await;
+        record_v2_venue_lookup(
+            &state,
+            "SushiSwap V2",
+            factory,
+            "pair_verified",
+            Some("0x0000000000000000000000000000000000000001"),
+        )
+        .await;
+        record_v2_venue_lookup(&state, "SushiSwap V2", factory, "attempt", None).await;
+        record_v2_venue_lookup(&state, "SushiSwap V2", factory, "rpc_error", None).await;
+        record_v2_venue_lookup(&state, "SushiSwap V2", factory, "attempt", None).await;
+        record_v2_venue_lookup(&state, "SushiSwap V2", factory, "invalid_response", None).await;
+
+        let Json(snapshot) = status(State(state)).await;
+        assert_eq!(snapshot.v2_venue_metrics.len(), 1);
+        let metrics = &snapshot.v2_venue_metrics[0];
+        assert_eq!(metrics.lookup_attempts, 4);
+        assert_eq!(metrics.pair_not_found, 1);
+        assert_eq!(metrics.pairs_verified, 1);
+        assert_eq!(metrics.rpc_errors, 1);
+        assert_eq!(metrics.invalid_responses, 1);
+        assert_eq!(
+            metrics.last_pair_address.as_deref(),
+            Some("0x0000000000000000000000000000000000000001")
+        );
+    }
+
     #[tokio::test]
     async fn status_starts_offline_with_zeroed_counters() {
         let state = test_state();
