@@ -226,6 +226,15 @@ pub async fn serve(
     state: AppState,
     port: u16,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    if let Ok(endpoint) = std::env::var("ETH_WS_URL") {
+        if !endpoint.trim().is_empty() {
+            let scanner_state = state.clone();
+            tokio::spawn(async move {
+                proactive_market_scan_loop(endpoint, scanner_state).await;
+            });
+        }
+    }
+
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", port)).await?;
     tracing::info!(port, "Sandstorm dashboard/API listening");
     axum::serve(listener, app(state)).await?;
@@ -1789,6 +1798,68 @@ where
         }
     }
     Ok(count)
+}
+
+// Bounded, read-only market discovery runs independently of pending swaps.
+// These two high-volume Ethereum pairs are scanned on startup and refreshed every
+// minute so cached snapshots remain inside the evaluator's 120-second freshness window.
+const PROACTIVE_MARKET_PAIRS: &[(&str, &str)] = &[
+    (
+        "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2", // WETH
+        "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48", // USDC
+    ),
+    (
+        "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2", // WETH
+        "0xdac17f958d2ee523a2206206994597c13d831ec7", // USDT
+    ),
+];
+
+async fn proactive_market_scan_loop(endpoint: String, state: AppState) {
+    loop {
+        match connect_async(&endpoint).await {
+            Ok((mut socket, _)) => {
+                let mut refreshed_v2 = 0usize;
+                let mut refreshed_v3 = 0usize;
+
+                for (token_a, token_b) in PROACTIVE_MARKET_PAIRS {
+                    match discover_v3_pair_on_demand(&mut socket, &state, token_a, token_b).await {
+                        Ok(count) => refreshed_v3 += count,
+                        Err(error) => tracing::warn!(
+                            token_a,
+                            token_b,
+                            error = %error,
+                            "proactive V3 market discovery failed for pair"
+                        ),
+                    }
+                    match discover_v2_pair_on_demand(&mut socket, &state, token_a, token_b).await {
+                        Ok(count) => refreshed_v2 += count,
+                        Err(error) => tracing::warn!(
+                            token_a,
+                            token_b,
+                            error = %error,
+                            "proactive V2 market discovery failed for pair"
+                        ),
+                    }
+                }
+
+                let snapshot = state.dashboard.read().await;
+                tracing::info!(
+                    pair_count = PROACTIVE_MARKET_PAIRS.len(),
+                    refreshed_v2,
+                    refreshed_v3,
+                    cached_v2 = snapshot.pools.len(),
+                    cached_v3 = snapshot.v3_pools.len(),
+                    "proactive market scan completed"
+                );
+            }
+            Err(error) => tracing::warn!(
+                error = %error,
+                "could not connect for proactive market discovery"
+            ),
+        }
+
+        tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+    }
 }
 
 async fn simulate_cross_venue_arbitrage(
