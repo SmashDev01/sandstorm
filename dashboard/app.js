@@ -239,7 +239,7 @@ if (compareForm) {
       simulateButton.disabled = true;
       compareButton.disabled = true;
       simulateButton.textContent = "SIMULATING TWO-LEG ROUTES…";
-      compareMessage.textContent = "Quoting V2 → V3 and V3 → V2 round trips. No transaction will be sent.";
+      compareMessage.textContent = "Checking available V2 ↔ V3 and independent V3 ↔ V3 pool routes. No transaction will be sent.";
       compareResults.hidden = true;
       compareResults.replaceChildren();
       try {
