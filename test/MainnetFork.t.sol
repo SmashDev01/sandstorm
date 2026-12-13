@@ -6,7 +6,7 @@ import "../contracts/SandstormArbitrageExecutor.sol";
 interface VmFork {
     function envOr(string calldata name, string calldata defaultValue) external returns (string memory);
     function createSelectFork(string calldata rpcUrl) external returns (uint256);
-    function deal(address token, address to, uint256 give) external;
+    function deal(address token, address to, uint256 give, bool adjust) external;
 }
 
 contract SandstormMainnetForkTest {
@@ -36,7 +36,7 @@ contract SandstormMainnetForkTest {
         SandstormArbitrageExecutor executor = new SandstormArbitrageExecutor(address(this));
         executor.setV2Router(V2_ROUTER, true);
         executor.setV3Router(V3_ROUTER, true);
-        vm.deal(USDC, address(executor), 1_000_000);
+        vm.deal(USDC, address(executor), 1_000_000, true);
         (bool success, bytes memory reason) = address(executor).call(
             abi.encodeCall(executor.executeV2ThenV3, (
                 V2_ROUTER, V3_ROUTER, USDC, WETH, V3_FEE,
