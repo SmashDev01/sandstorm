@@ -1129,29 +1129,21 @@ async fn compare_cross_protocol(
         ));
     }
 
-    // Refresh the requested pair directly against the V3 factory at evaluation time.
-    // This avoids depending on a matching pending transaction having triggered background discovery.
-    let discovery_endpoint = std::env::var("ETH_WS_URL")
-        .ok()
-        .filter(|value| !value.trim().is_empty())
-        .ok_or((
-            StatusCode::SERVICE_UNAVAILABLE,
-            "ETH_WS_URL is not configured".to_owned(),
-        ))?;
-    let (mut discovery_socket, _) = connect_async(&discovery_endpoint).await.map_err(|error| {
-        (
-            StatusCode::BAD_GATEWAY,
-            format!("V3 discovery RPC connection failed: {error}"),
-        )
-    })?;
-    let _ = discover_v3_pair_on_demand(
-        &mut discovery_socket,
-        &state,
-        &request.token_in,
-        &request.token_out,
-    )
-    .await;
-    drop(discovery_socket);
+    // Use cached observations first. Refresh from RPC when configured, but do not
+    // make a cached quote unavailable just because on-demand discovery is offline.
+    if let Ok(discovery_endpoint) = std::env::var("ETH_WS_URL") {
+        if !discovery_endpoint.trim().is_empty() {
+            if let Ok((mut discovery_socket, _)) = connect_async(&discovery_endpoint).await {
+                let _ = discover_v3_pair_on_demand(
+                    &mut discovery_socket,
+                    &state,
+                    &request.token_in,
+                    &request.token_out,
+                )
+                .await;
+            }
+        }
+    }
 
     let snapshot = state.dashboard.read().await;
     let now = std::time::SystemTime::now()
@@ -1822,48 +1814,28 @@ async fn simulate_cross_venue_arbitrage(
             "token_in and token_out must be valid distinct EVM addresses and amount_in must fit u128".to_owned()));
     }
 
-    // The dashboard calls this handler for EST. NET EDGE. Refresh V3 factory
-    // pools here (not only in the separate manual comparison handler).
-    let discovery_endpoint = std::env::var("ETH_WS_URL")
-        .ok()
-        .filter(|value| !value.trim().is_empty())
-        .ok_or((
-            StatusCode::SERVICE_UNAVAILABLE,
-            "ETH_WS_URL is not configured".to_owned(),
-        ))?;
-    let (mut discovery_socket, _) = connect_async(&discovery_endpoint).await.map_err(|error| {
-        (
-            StatusCode::BAD_GATEWAY,
-            format!("V3 discovery RPC connection failed: {error}"),
-        )
-    })?;
-    discover_v3_pair_on_demand(
-        &mut discovery_socket,
-        &state,
-        &request.token_in,
-        &request.token_out,
-    )
-    .await
-    .map_err(|error| {
-        (
-            StatusCode::BAD_GATEWAY,
-            format!("V3 pool discovery failed: {error}"),
-        )
-    })?;
-    discover_v2_pair_on_demand(
-        &mut discovery_socket,
-        &state,
-        &request.token_in,
-        &request.token_out,
-    )
-    .await
-    .map_err(|error| {
-        (
-            StatusCode::BAD_GATEWAY,
-            format!("V2 pool discovery failed: {error}"),
-        )
-    })?;
-    drop(discovery_socket);
+    // Prefer fresh cached observations. If RPC is available, refresh both factories;
+    // discovery is best-effort so an RPC hiccup cannot hide a valid cached market.
+    if let Ok(discovery_endpoint) = std::env::var("ETH_WS_URL") {
+        if !discovery_endpoint.trim().is_empty() {
+            if let Ok((mut discovery_socket, _)) = connect_async(&discovery_endpoint).await {
+                let _ = discover_v3_pair_on_demand(
+                    &mut discovery_socket,
+                    &state,
+                    &request.token_in,
+                    &request.token_out,
+                )
+                .await;
+                let _ = discover_v2_pair_on_demand(
+                    &mut discovery_socket,
+                    &state,
+                    &request.token_in,
+                    &request.token_out,
+                )
+                .await;
+            }
+        }
+    }
 
     let snapshot = state.dashboard.read().await;
     let now = std::time::SystemTime::now()
