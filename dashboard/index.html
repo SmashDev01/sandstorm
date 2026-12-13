@@ -76,6 +76,7 @@
           <label>V2 fee assumption · bps<input id="compare-fee" name="v2_fee_bps" type="number" min="0" max="9999" value="30" required></label>
           <button class="compare-submit" id="compare-submit" type="submit">RUN READ-ONLY COMPARISON ↗</button>
         </form>
+        <button class="simulate-submit" id="simulate-cycle" type="button">SIMULATE TWO-LEG V2 ↔ V3 CYCLE ⟳</button>
         <div id="compare-message" class="compare-message" role="status" aria-live="polite">Enter two token addresses and a raw input amount. A fresh V2 pool observation (≤120 seconds) is required.</div>
         <div id="compare-results" class="compare-results" hidden></div>
         <div class="compare-disclaimer">Gross output comparison only. Excludes gas conversion, gas price, token transfer taxes, slippage after observation, MEV competition and execution risk. V2 fee is an assumption, not verified per pair. No transaction is signed or sent.</div>
