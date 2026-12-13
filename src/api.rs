@@ -1436,6 +1436,9 @@ struct CrossVenueArbitrageSimulation {
     v2_reserve_age_secs: Option<u64>,
     cycles: Vec<CrossVenueCycle>,
     best_gross_return_index: Option<usize>,
+    gas_price_wei: Option<String>,
+    gas_margin_bps: u16,
+    gas_model: &'static str,
     model: &'static str,
     limitations: &'static str,
 }
@@ -2351,8 +2354,11 @@ async fn simulate_cross_venue_arbitrage(
         v2_reserve_age_secs: v2_pool.as_ref().map(|pool| now.saturating_sub(pool.observed_at_unix_secs)),
         cycles,
         best_gross_return_index,
+        gas_price_wei: gas_price.map(|price| price.to_string()),
+        gas_margin_bps: 2000,
+        gas_model: "heuristic: QuoterV2 gas estimate + route overhead + 20% margin; not eth_estimateGas",
         model: "two_leg_v2_v3_and_v3_v3_round_trip_net_estimate",
-        limitations: "Read-only estimates using fresh pool observations and Uniswap V3 QuoterV2 quotes. V2 legs use constant-product reserve math; V3/V3 legs quote two distinct pools in opposite directions. Gas uses QuoterV2 estimates plus a conservative route overhead and 20% margin, priced at eth_gasPrice and converted from WETH to the starting token where a V3 quote is available. Excludes block-ordering changes, exact router calldata, token taxes, MEV competition, and execution risk. No transaction is signed or sent.",
+        limitations: "Read-only spot quotes use Uniswap V3 QuoterV2 and recently observed V2 reserves. V2 pricing uses constant-product math with an assumed 30 bps fee. Gas is a heuristic: QuoterV2 gas estimates plus fixed route overhead (150,000 gas for V2/V3; 100,000 for V3/V3), priced using eth_gasPrice with a 20% margin. This is NOT an eth_estimateGas result from executable router calldata; actual transaction gas may differ materially. V2 reserve age is reported; V3 quotes are fetched at evaluation time. Excludes block-ordering changes, token taxes, MEV competition, and execution risk. No transaction is signed or sent.",
     }))
 }
 
