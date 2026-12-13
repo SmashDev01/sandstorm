@@ -153,33 +153,38 @@ if (compareForm) {
       if (!v2Response.ok || !v3Response.ok) throw new Error("Pool discovery API unavailable");
       const [v2Pools, v3Pools] = await Promise.all([v2Response.json(), v3Response.json()]);
       const now = Math.floor(Date.now() / 1000);
-      const fresh = v2Pools.filter(pool => Number.isFinite(pool.observed_at_unix_secs) && now - pool.observed_at_unix_secs <= 120);
-      const byPair = new Map();
-      fresh.forEach(pool => {
-        const key = [pool.token_in.toLowerCase(), pool.token_out.toLowerCase()].sort().join(":");
-        const existing = byPair.get(key);
-        if (!existing || existing.observed_at_unix_secs < pool.observed_at_unix_secs) byPair.set(key, pool);
-      });
+      const pairs = new Map();
+      const remember = (tokenA, tokenB, pool, venue) => {
+        if (!tokenA || !tokenB || tokenA.toLowerCase() === tokenB.toLowerCase()) return;
+        const key = [tokenA.toLowerCase(), tokenB.toLowerCase()].sort().join(":");
+        const entry = pairs.get(key) || { tokenIn: tokenA, tokenOut: tokenB, v2: false, v3: false, newest: 0 };
+        entry[venue] = true;
+        entry.newest = Math.max(entry.newest, Number(pool.observed_at_unix_secs) || 0);
+        pairs.set(key, entry);
+      };
+      v2Pools.filter(pool => Number.isFinite(pool.observed_at_unix_secs)
+        && now - pool.observed_at_unix_secs <= 120)
+        .forEach(pool => remember(pool.token_in, pool.token_out, pool, "v2"));
+      v3Pools.filter(pool => Number.isFinite(pool.observed_at_unix_secs)
+        && now - pool.observed_at_unix_secs <= 120
+        && BigInt(pool.liquidity || "0") > 0n)
+        .forEach(pool => remember(pool.token0, pool.token1, pool, "v3"));
       pairPicker.replaceChildren();
       const placeholder = document.createElement("option");
       placeholder.value = "";
-      placeholder.textContent = byPair.size ? "Choose a recently observed pair…" : "No fresh V2 pairs discovered";
+      placeholder.textContent = pairs.size ? "Choose a recently observed pair…" : "No fresh V2 or V3 pairs discovered";
       pairPicker.append(placeholder);
-      [...byPair.values()].sort((a,b) => b.observed_at_unix_secs - a.observed_at_unix_secs).forEach(pool => {
-        const key = [pool.token_in.toLowerCase(), pool.token_out.toLowerCase()].sort().join(":");
-        const hasV3 = v3Pools.some(v3 =>
-          [v3.token0.toLowerCase(), v3.token1.toLowerCase()].sort().join(":") === key &&
-          now - v3.observed_at_unix_secs <= 120
-        );
+      [...pairs.values()].sort((a,b) => b.newest - a.newest).forEach(pair => {
         const option = document.createElement("option");
-        option.value = JSON.stringify([pool.token_in, pool.token_out]);
-        option.textContent = pool.token_in.slice(0, 8) + "…" + pool.token_in.slice(-5) + " / " +
-          pool.token_out.slice(0, 8) + "…" + pool.token_out.slice(-5) +
-          (hasV3 ? " · V2 + V3 observed" : " · V2 only so far");
+        option.value = JSON.stringify([pair.tokenIn, pair.tokenOut]);
+        const venues = pair.v2 && pair.v3 ? "V2 + V3" : pair.v3 ? "V3 only" : "V2 only";
+        option.textContent = pair.tokenIn.slice(0, 8) + "…" + pair.tokenIn.slice(-5) + " / "
+          + pair.tokenOut.slice(0, 8) + "…" + pair.tokenOut.slice(-5) + " · " + venues;
         pairPicker.append(option);
       });
-      if (!byPair.size) compareMessage.textContent = "No V2 pool observation is fresh enough for comparison yet. The observer is still collecting live swaps.";
-      else compareMessage.textContent = "Fresh V2 pairs loaded. Select one to fill the token addresses; V3 availability is checked for that exact pair.";
+      compareMessage.textContent = pairs.size
+        ? "Fresh V2 and V3 pairs loaded. V3-only pairs are now selectable too."
+        : "No fresh pool observations yet. The observer must discover a swap for a pair first.";
     } catch (error) {
       pairPicker.replaceChildren();
       const option = document.createElement("option");
@@ -189,7 +194,6 @@ if (compareForm) {
       compareMessage.textContent = error.message || "Could not load discovered pools.";
     }
   }
-
   if (pairPicker) {
     pairPicker.addEventListener("change", () => {
       if (!pairPicker.value) return;
@@ -264,8 +268,13 @@ if (compareForm) {
           addResultRow(card, "Gross PnL before gas", cycle.gross_profit ?? "UNAVAILABLE",
             cycle.profitable_before_gas === true ? "Positive before gas only." :
             cycle.profitable_before_gas === false ? "Negative before gas." : (cycle.error || ""));
-          addResultRow(card, "V3 leg gas estimate", cycle.v3_gas_estimate ?? "UNAVAILABLE",
-            "Does not include V2 gas or convert gas into token value.");
+          addResultRow(card, "Estimated total gas units", cycle.estimated_gas_units ?? "UNAVAILABLE");
+          addResultRow(card, "Estimated gas cost (ETH wei)", cycle.gas_cost_eth_wei ?? "UNAVAILABLE");
+          addResultRow(card, "Gas cost in input token", cycle.gas_cost_start_token ?? "UNAVAILABLE",
+            cycle.gas_conversion_error || "");
+          addResultRow(card, "Estimated net PnL after gas", cycle.net_profit_start_token ?? "NOT CALCULATED",
+            cycle.profitable_after_gas === true ? "Positive estimate after gas." :
+            cycle.profitable_after_gas === false ? "Not profitable after estimated gas." : "Gas conversion or quote unavailable.");
           compareResults.append(card);
         });
         const best = document.createElement("div");
@@ -282,7 +291,7 @@ if (compareForm) {
       } finally {
         simulateButton.disabled = false;
         compareButton.disabled = false;
-        simulateButton.textContent = "SIMULATE TWO-LEG V2 ↔ V3 CYCLE ⟳";
+        simulateButton.textContent = "SIMULATE AVAILABLE V2/V3 + V3/V3 ROUTES ⟳";
       }
     });
   }
@@ -304,7 +313,7 @@ if (compareForm) {
     }
     compareButton.disabled = true;
     compareButton.textContent = "QUERYING DISCOVERED POOLS…";
-    compareMessage.textContent = "Requesting fresh V2 reserve estimate and read-only V3 QuoterV2 quotes.";
+    compareMessage.textContent = "Requesting fresh discovered V2/V3 pools and read-only QuoterV2 quotes.";
     compareResults.hidden = true;
     compareResults.replaceChildren();
     try {
