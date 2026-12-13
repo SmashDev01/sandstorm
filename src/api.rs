@@ -2621,8 +2621,20 @@ mod tests {
             "0x0000000000000000000000000000000000000001".to_owned(),
             "0x0000000000000000000000000000000000000002".to_owned(),
         ];
-        record_v2_swap_decode(&state, "0x5c11d795", "swapExactTokensForTokensSupportingFeeOnTransferTokens", &path).await;
-        record_v2_swap_decode(&state, "0x5c11d795", "swapExactTokensForTokensSupportingFeeOnTransferTokens", &path).await;
+        record_v2_swap_decode(
+            &state,
+            "0x5c11d795",
+            "swapExactTokensForTokensSupportingFeeOnTransferTokens",
+            &path,
+        )
+        .await;
+        record_v2_swap_decode(
+            &state,
+            "0x5c11d795",
+            "swapExactTokensForTokensSupportingFeeOnTransferTokens",
+            &path,
+        )
+        .await;
         let Json(snapshot) = status(State(state)).await;
         assert_eq!(snapshot.v2_swap_decodes.len(), 1);
         assert_eq!(snapshot.v2_swap_decodes[0].decoded_count, 2);

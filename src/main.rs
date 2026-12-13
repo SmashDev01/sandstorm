@@ -9,8 +9,8 @@ mod v3_pool;
 
 use api::{
     record_opportunity, record_pool, record_transaction, record_v2_swap_decode,
-    record_v2_venue_lookup, record_v3_pool,
-    serve, set_connected, AppState, DashboardSnapshot, HistoryStore,
+    record_v2_venue_lookup, record_v3_pool, serve, set_connected, AppState, DashboardSnapshot,
+    HistoryStore,
 };
 use futures_util::{SinkExt, StreamExt};
 use metrics::{summary_interval, PendingMetrics};
