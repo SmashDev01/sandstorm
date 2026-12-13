@@ -17,8 +17,8 @@ use axum::{
 use futures_util::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
-use tokio::sync::RwLock;
-use tokio_tungstenite::{connect_async, tungstenite::Message};
+use tokio::{io::{AsyncRead, AsyncWrite}, sync::RwLock};
+use tokio_tungstenite::{connect_async, tungstenite::Message, WebSocketStream};
 use tower_http::services::ServeDir;
 
 #[derive(Clone)]
@@ -85,6 +85,7 @@ pub fn app(state: AppState) -> Router {
         .route("/api/quote/v3", post(quote_v3))
         .route("/api/compare/v3", post(compare_v3))
         .route("/api/compare", post(compare_cross_protocol))
+        .route("/api/arbitrage/simulate", post(simulate_cross_venue_arbitrage))
         .route("/api/quote/v3/exact-output", post(quote_v3_exact_output))
         .fallback_service(ServeDir::new("dashboard").append_index_html_on_directories(true))
         .with_state(state)
@@ -915,6 +916,349 @@ async fn compare_cross_protocol(
         best_gross_output_venue,
         best_gross_output_amount: best_gross_output_amount.to_string(),
         comparison: "gross_output_only_same_raw_token_units_excludes_gas_costs_price_impact_between_quotes_and_execution_risk",
+    }))
+}
+
+
+#[derive(Serialize)]
+struct CrossVenueCycle {
+    route: &'static str,
+    v3_pool_address: String,
+    v3_fee_tier: u32,
+    first_leg_amount_out: Option<String>,
+    amount_returned: Option<String>,
+    gross_profit: Option<String>,
+    profitable_before_gas: Option<bool>,
+    v3_gas_estimate: Option<String>,
+    error: Option<String>,
+}
+
+#[derive(Serialize)]
+struct CrossVenueArbitrageSimulation {
+    token_in: String,
+    token_out: String,
+    amount_in: String,
+    v2_pool_address: String,
+    v2_fee_bps_assumption: u16,
+    v2_reserve_age_secs: u64,
+    cycles: Vec<CrossVenueCycle>,
+    best_gross_return_index: Option<usize>,
+    model: &'static str,
+    limitations: &'static str,
+}
+
+async fn quote_v3_exact_input_rpc<S>(
+    socket: &mut WebSocketStream<S>,
+    request_id: u64,
+    token_path: &[String],
+    fee_tier: u32,
+    amount_in: u128,
+) -> Result<(u128, u128), String>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    let calldata = encode_quote_exact_input(token_path, &[fee_tier], &amount_in.to_string())
+        .ok_or_else(|| "Invalid V3 path, fee tier, or input amount".to_owned())?;
+    let rpc_request = eth_call_request(request_id, UNISWAP_V3_QUOTER_V2, &calldata)
+        .ok_or_else(|| "Could not construct QuoterV2 eth_call".to_owned())?;
+    socket
+        .send(Message::Text(rpc_request.to_string().into()))
+        .await
+        .map_err(|error| format!("RPC request failed: {error}"))?;
+
+    loop {
+        let message = socket
+            .next()
+            .await
+            .ok_or_else(|| "RPC WebSocket closed before quote response".to_owned())?
+            .map_err(|error| format!("RPC response failed: {error}"))?;
+        match message {
+            Message::Text(text) => {
+                let response: serde_json::Value = serde_json::from_str(&text)
+                    .map_err(|error| format!("Invalid RPC JSON: {error}"))?;
+                if response.get("id").and_then(serde_json::Value::as_u64) != Some(request_id) {
+                    continue;
+                }
+                if let Some(error) = response.get("error") {
+                    return Err(format!("QuoterV2 rejected route: {error}"));
+                }
+                let result = response
+                    .get("result")
+                    .and_then(serde_json::Value::as_str)
+                    .ok_or_else(|| "RPC quote response has no result".to_owned())?;
+                let (amount_out, gas_estimate) = decode_quote_exact_input(result)
+                    .ok_or_else(|| "QuoterV2 returned malformed quote data".to_owned())?;
+                let amount_out = amount_out
+                    .parse::<u128>()
+                    .map_err(|_| "QuoterV2 amount_out exceeds supported u128 range".to_owned())?;
+                let gas_estimate = gas_estimate
+                    .parse::<u128>()
+                    .map_err(|_| "QuoterV2 gas estimate exceeds supported u128 range".to_owned())?;
+                return Ok((amount_out, gas_estimate));
+            }
+            Message::Ping(payload) => socket
+                .send(Message::Pong(payload))
+                .await
+                .map_err(|error| format!("RPC pong failed: {error}"))?,
+            Message::Close(_) => {
+                return Err("RPC WebSocket closed before quote response".to_owned())
+            }
+            _ => {}
+        }
+    }
+}
+
+fn signed_profit(returned: u128, amount_in: u128) -> String {
+    if returned >= amount_in {
+        (returned - amount_in).to_string()
+    } else {
+        format!("-{}", amount_in - returned)
+    }
+}
+
+async fn simulate_cross_venue_arbitrage(
+    State(state): State<AppState>,
+    Json(request): Json<CrossProtocolCompareRequest>,
+) -> Result<Json<CrossVenueArbitrageSimulation>, (StatusCode, String)> {
+    let amount_in = request.amount_in.parse::<u128>().map_err(|_| {
+        (
+            StatusCode::BAD_REQUEST,
+            "amount_in must be a positive integer string".to_owned(),
+        )
+    })?;
+    if amount_in == 0 || request.v2_fee_bps >= 10_000 {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "amount_in must be positive and v2_fee_bps must be below 10000".to_owned(),
+        ));
+    }
+    let forward_path = vec![request.token_in.clone(), request.token_out.clone()];
+    let reverse_path = vec![request.token_out.clone(), request.token_in.clone()];
+    if encode_quote_exact_input(&forward_path, &[3000], &request.amount_in).is_none() {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "token_in and token_out must be valid distinct EVM addresses and amount_in must fit u128".to_owned(),
+        ));
+    }
+
+    let snapshot = state.dashboard.read().await;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    let v2_pool = snapshot
+        .pools
+        .iter()
+        .filter(|pool| {
+            (pool.token_in.eq_ignore_ascii_case(&request.token_in)
+                && pool.token_out.eq_ignore_ascii_case(&request.token_out))
+                || (pool.token_in.eq_ignore_ascii_case(&request.token_out)
+                    && pool.token_out.eq_ignore_ascii_case(&request.token_in))
+        })
+        .filter(|pool| now.saturating_sub(pool.observed_at_unix_secs) <= MAX_POOL_RESERVE_AGE_SECS)
+        .max_by_key(|pool| pool.observed_at_unix_secs)
+        .cloned()
+        .ok_or((
+            StatusCode::NOT_FOUND,
+            "No fresh discovered V2 pool for this token pair".to_owned(),
+        ))?;
+
+    let reserve0 = v2_pool.reserve0.parse::<u128>().map_err(|_| {
+        (
+            StatusCode::BAD_GATEWAY,
+            "Stored V2 reserve0 is invalid".to_owned(),
+        )
+    })?;
+    let reserve1 = v2_pool.reserve1.parse::<u128>().map_err(|_| {
+        (
+            StatusCode::BAD_GATEWAY,
+            "Stored V2 reserve1 is invalid".to_owned(),
+        )
+    })?;
+    let (reserve_in, reserve_out) = if request.token_in.eq_ignore_ascii_case(&v2_pool.token0) {
+        (reserve0, reserve1)
+    } else if request.token_out.eq_ignore_ascii_case(&v2_pool.token0) {
+        (reserve1, reserve0)
+    } else {
+        return Err((
+            StatusCode::BAD_GATEWAY,
+            "Stored V2 pool token orientation is inconsistent".to_owned(),
+        ));
+    };
+
+    let v2_forward_out = constant_product_amount_out(
+        amount_in,
+        reserve_in,
+        reserve_out,
+        request.v2_fee_bps,
+    )
+    .ok_or((
+        StatusCode::BAD_REQUEST,
+        "V2 forward quote inputs are invalid or arithmetic overflowed".to_owned(),
+    ))?;
+
+    let mut v3_pools: Vec<V3PoolSnapshot> = snapshot
+        .v3_pools
+        .iter()
+        .filter(|pool| {
+            ((pool.token0.eq_ignore_ascii_case(&request.token_in)
+                && pool.token1.eq_ignore_ascii_case(&request.token_out))
+                || (pool.token1.eq_ignore_ascii_case(&request.token_in)
+                    && pool.token0.eq_ignore_ascii_case(&request.token_out)))
+                && now.saturating_sub(pool.observed_at_unix_secs) <= MAX_POOL_RESERVE_AGE_SECS
+                && pool
+                    .liquidity
+                    .parse::<u128>()
+                    .is_ok_and(|liquidity| liquidity > 0)
+        })
+        .cloned()
+        .collect();
+    v3_pools.sort_by_key(|pool| std::cmp::Reverse(pool.observed_at_unix_secs));
+    let mut seen_fees = std::collections::BTreeSet::new();
+    v3_pools.retain(|pool| seen_fees.insert(pool.fee_tier));
+    v3_pools.truncate(8);
+    drop(snapshot);
+
+    if v3_pools.is_empty() {
+        return Err((
+            StatusCode::NOT_FOUND,
+            "No fresh non-zero-liquidity V3 pool for this token pair".to_owned(),
+        ));
+    }
+
+    let endpoint = std::env::var("ETH_WS_URL")
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+        .ok_or((
+            StatusCode::SERVICE_UNAVAILABLE,
+            "ETH_WS_URL is not configured".to_owned(),
+        ))?;
+    let (mut socket, _) = connect_async(&endpoint).await.map_err(|error| {
+        (
+            StatusCode::BAD_GATEWAY,
+            format!("RPC WebSocket connection failed: {error}"),
+        )
+    })?;
+
+    let mut cycles = Vec::with_capacity(v3_pools.len() * 2);
+    let mut request_id = 4000_u64;
+    for pool in &v3_pools {
+        let v2_then_v3 = match quote_v3_exact_input_rpc(
+            &mut socket,
+            request_id,
+            &reverse_path,
+            pool.fee_tier,
+            v2_forward_out,
+        )
+        .await
+        {
+            Ok((returned, gas_estimate)) => CrossVenueCycle {
+                route: "uniswap_v2_then_uniswap_v3",
+                v3_pool_address: pool.pool_address.clone(),
+                v3_fee_tier: pool.fee_tier,
+                first_leg_amount_out: Some(v2_forward_out.to_string()),
+                amount_returned: Some(returned.to_string()),
+                gross_profit: Some(signed_profit(returned, amount_in)),
+                profitable_before_gas: Some(returned > amount_in),
+                v3_gas_estimate: Some(gas_estimate.to_string()),
+                error: None,
+            },
+            Err(error) => CrossVenueCycle {
+                route: "uniswap_v2_then_uniswap_v3",
+                v3_pool_address: pool.pool_address.clone(),
+                v3_fee_tier: pool.fee_tier,
+                first_leg_amount_out: Some(v2_forward_out.to_string()),
+                amount_returned: None,
+                gross_profit: None,
+                profitable_before_gas: None,
+                v3_gas_estimate: None,
+                error: Some(error),
+            },
+        };
+        request_id += 1;
+        cycles.push(v2_then_v3);
+
+        match quote_v3_exact_input_rpc(
+            &mut socket,
+            request_id,
+            &forward_path,
+            pool.fee_tier,
+            amount_in,
+        )
+        .await
+        {
+            Ok((v3_forward_out, gas_estimate)) => {
+                let v2_reverse_out = constant_product_amount_out(
+                    v3_forward_out,
+                    reserve_out,
+                    reserve_in,
+                    request.v2_fee_bps,
+                );
+                match v2_reverse_out {
+                    Some(returned) => cycles.push(CrossVenueCycle {
+                        route: "uniswap_v3_then_uniswap_v2",
+                        v3_pool_address: pool.pool_address.clone(),
+                        v3_fee_tier: pool.fee_tier,
+                        first_leg_amount_out: Some(v3_forward_out.to_string()),
+                        amount_returned: Some(returned.to_string()),
+                        gross_profit: Some(signed_profit(returned, amount_in)),
+                        profitable_before_gas: Some(returned > amount_in),
+                        v3_gas_estimate: Some(gas_estimate.to_string()),
+                        error: None,
+                    }),
+                    None => cycles.push(CrossVenueCycle {
+                        route: "uniswap_v3_then_uniswap_v2",
+                        v3_pool_address: pool.pool_address.clone(),
+                        v3_fee_tier: pool.fee_tier,
+                        first_leg_amount_out: Some(v3_forward_out.to_string()),
+                        amount_returned: None,
+                        gross_profit: None,
+                        profitable_before_gas: None,
+                        v3_gas_estimate: Some(gas_estimate.to_string()),
+                        error: Some("V2 reverse quote failed or arithmetic overflowed".to_owned()),
+                    }),
+                }
+            }
+            Err(error) => cycles.push(CrossVenueCycle {
+                route: "uniswap_v3_then_uniswap_v2",
+                v3_pool_address: pool.pool_address.clone(),
+                v3_fee_tier: pool.fee_tier,
+                first_leg_amount_out: None,
+                amount_returned: None,
+                gross_profit: None,
+                profitable_before_gas: None,
+                v3_gas_estimate: None,
+                error: Some(error),
+            }),
+        }
+        request_id += 1;
+    }
+
+    let best_gross_return_index = cycles
+        .iter()
+        .enumerate()
+        .filter_map(|(index, cycle)| {
+            cycle
+                .amount_returned
+                .as_ref()?
+                .parse::<u128>()
+                .ok()
+                .map(|amount| (index, amount))
+        })
+        .max_by_key(|(_, amount)| *amount)
+        .map(|(index, _)| index);
+
+    Ok(Json(CrossVenueArbitrageSimulation {
+        token_in: request.token_in,
+        token_out: request.token_out,
+        amount_in: request.amount_in,
+        v2_pool_address: v2_pool.pair_address,
+        v2_fee_bps_assumption: request.v2_fee_bps,
+        v2_reserve_age_secs: now.saturating_sub(v2_pool.observed_at_unix_secs),
+        cycles,
+        best_gross_return_index,
+        model: "two_leg_v2_v3_round_trip_gross_simulation",
+        limitations: "Gross token return only; excludes all gas costs, V2 execution gas, price impact between legs, slippage, token taxes, MEV competition, and execution risk. No transaction is signed or sent.",
     }))
 }
 
