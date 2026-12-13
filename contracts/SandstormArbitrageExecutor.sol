@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
+// Compiled in CI with the pinned Solidity 0.8.24 compiler.
+
 /// @notice Owner-operated, pre-funded atomic two-venue arbitrage executor.
 /// @dev No flash loans, arbitrary calls, mempool targeting, or transaction submission.
 interface IERC20Minimal {
