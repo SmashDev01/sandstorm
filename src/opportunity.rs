@@ -149,7 +149,7 @@ fn decode_v3_packed_path(path: &[u8]) -> Option<Vec<String>> {
         return None;
     }
     let mut tokens = Vec::with_capacity((path.len() - 20) / 23 + 1);
-    let mut offset = 0;
+    let mut offset = 0_usize;
     loop {
         tokens.push(format!(
             "0x{}",
