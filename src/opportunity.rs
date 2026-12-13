@@ -8,6 +8,7 @@ pub struct DecodedSwap {
     pub amount_semantics: String,
     pub transaction_value: Option<String>,
     pub token_path: Vec<String>,
+    pub fee_tiers: Vec<u32>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -127,6 +128,7 @@ fn decode_v2_swap(
         amount_semantics: semantics.to_owned(),
         transaction_value: transaction_value.map(str::to_owned),
         token_path,
+        fee_tiers: Vec::new(),
     })
 }
 
@@ -145,11 +147,12 @@ fn address_string(bytes: &[u8], index: usize) -> Option<String> {
 }
 
 #[allow(clippy::manual_is_multiple_of)]
-fn decode_v3_packed_path(path: &[u8]) -> Option<Vec<String>> {
+fn decode_v3_packed_path(path: &[u8]) -> Option<(Vec<String>, Vec<u32>)> {
     if path.len() < 43 || (path.len() - 20) % 23 != 0 {
         return None;
     }
     let mut tokens = Vec::with_capacity((path.len() - 20) / 23 + 1);
+    let mut fee_tiers = Vec::with_capacity((path.len() - 20) / 23);
     let mut offset = 0_usize;
     loop {
         tokens.push(format!(
@@ -162,9 +165,13 @@ fn decode_v3_packed_path(path: &[u8]) -> Option<Vec<String>> {
         if offset + 20 == path.len() {
             break;
         }
+        let fee_start = offset.checked_add(20)?;
+        let fee_end = fee_start.checked_add(3)?;
+        let fee = path.get(fee_start..fee_end)?;
+        fee_tiers.push((u32::from(fee[0]) << 16) | (u32::from(fee[1]) << 8) | u32::from(fee[2]));
         offset = offset.checked_add(23)?;
     }
-    (2..=10).contains(&tokens.len()).then_some(tokens)
+    (2..=10).contains(&tokens.len()).then_some((tokens, fee_tiers))
 }
 
 fn decode_v3_dynamic_path(args: &[u8], exact_output: bool) -> Option<DecodedSwap> {
@@ -187,7 +194,7 @@ fn decode_v3_dynamic_path(args: &[u8], exact_output: bool) -> Option<DecodedSwap
     let path_len = usize::try_from(u64::from_be_bytes(tail)).ok()?;
     let path_start = length_start.checked_add(32)?;
     let path_end = path_start.checked_add(path_len)?;
-    let token_path = decode_v3_packed_path(tuple.get(path_start..path_end)?)?;
+    let (token_path, fee_tiers) = decode_v3_packed_path(tuple.get(path_start..path_end)?)?;
     Some(DecodedSwap {
         method: if exact_output {
             "exactOutput"
@@ -209,6 +216,11 @@ fn decode_v3_dynamic_path(args: &[u8], exact_output: bool) -> Option<DecodedSwap
         } else {
             token_path
         },
+        fee_tiers: if exact_output {
+            fee_tiers.into_iter().rev().collect()
+        } else {
+            fee_tiers
+        },
     })
 }
 
@@ -219,6 +231,9 @@ fn decode_v3_single(input: &str, selector: &str) -> Option<DecodedSwap> {
     let exact_output = matches!(selector, "0x5023b4df" | "0xdb3e2198");
     let token_in = address_string(args, 0)?;
     let token_out = address_string(args, 1)?;
+    let fee_word = word(args, 2)?;
+    if fee_word[..29].iter().any(|byte| *byte != 0) { return None; }
+    let fee_tier = (u32::from(fee_word[29]) << 16) | (u32::from(fee_word[30]) << 8) | u32::from(fee_word[31]);
     let amount_index = if legacy { 5 } else { 4 };
     Some(DecodedSwap {
         method: if exact_output {
@@ -237,6 +252,7 @@ fn decode_v3_single(input: &str, selector: &str) -> Option<DecodedSwap> {
         .to_owned(),
         transaction_value: None,
         token_path: vec![token_in, token_out],
+        fee_tiers: vec![fee_tier],
     })
 }
 
@@ -389,6 +405,7 @@ mod tests {
         assert_eq!(decoded.method, "exactInputSingle");
         assert_eq!(decoded.amount_specified, "0x64");
         assert_eq!(decoded.amount_limit.as_deref(), Some("0x5a"));
+        assert_eq!(decoded.fee_tiers, vec![3000]);
         assert_eq!(
             decoded.token_path,
             vec![
@@ -425,6 +442,7 @@ mod tests {
         assert_eq!(decoded.method, "exactInput");
         assert_eq!(decoded.amount_specified, "0x64");
         assert_eq!(decoded.token_path.len(), 2);
+        assert_eq!(decoded.fee_tiers, vec![3000]);
         assert_eq!(decoded.token_path[0], format!("0x{:040x}", 1));
         assert_eq!(decoded.token_path[1], format!("0x{:040x}", 2));
     }
