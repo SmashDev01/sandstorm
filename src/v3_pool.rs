@@ -153,7 +153,11 @@ pub fn encode_quote_exact_input(
 
 /// Builds QuoterV2 quoteExactOutput(bytes,uint256) calldata.
 /// Exact-output routes are encoded in reverse token and fee order.
-pub fn encode_quote_exact_output(tokens: &[String], fees: &[u32], amount_out: &str) -> Option<String> {
+pub fn encode_quote_exact_output(
+    tokens: &[String],
+    fees: &[u32],
+    amount_out: &str,
+) -> Option<String> {
     let amount = amount_out.parse::<u128>().ok()?;
     if tokens.len() < 2 || tokens.len() > 10 || fees.len() != tokens.len() - 1 {
         return None;
@@ -163,9 +167,17 @@ pub fn encode_quote_exact_output(tokens: &[String], fees: &[u32], amount_out: &s
     let path = encode_packed_path(&reversed_tokens, &reversed_fees)?;
     let padded_len = path.len().checked_add(31)? / 32 * 32;
     let mut encoded_path = String::with_capacity(padded_len * 2);
-    for byte in &path { encoded_path.push_str(&format!("{byte:02x}")); }
+    for byte in &path {
+        encoded_path.push_str(&format!("{byte:02x}"));
+    }
     encoded_path.push_str(&"0".repeat((padded_len - path.len()) * 2));
-    Some(format!("0x{QUOTE_EXACT_OUTPUT_SELECTOR}{:064x}{:064x}{:064x}{}", 64_u64, amount, path.len(), encoded_path))
+    Some(format!(
+        "0x{QUOTE_EXACT_OUTPUT_SELECTOR}{:064x}{:064x}{:064x}{}",
+        64_u64,
+        amount,
+        path.len(),
+        encoded_path
+    ))
 }
 
 /// Reads amountIn and gasEstimate from a QuoterV2 quoteExactOutput result.
@@ -189,8 +201,9 @@ pub fn decode_quote_exact_input(result: &str) -> Option<(String, String)> {
 #[cfg(test)]
 mod tests {
     use super::{
-        decode_liquidity, decode_pool_address, decode_quote_exact_input, decode_quote_exact_output, decode_slot0,
-        encode_get_pool, encode_liquidity, encode_quote_exact_input, encode_quote_exact_output, encode_slot0,
+        decode_liquidity, decode_pool_address, decode_quote_exact_input, decode_quote_exact_output,
+        decode_slot0, encode_get_pool, encode_liquidity, encode_quote_exact_input,
+        encode_quote_exact_output, encode_slot0,
     };
 
     fn address(value: u8) -> String {
@@ -241,20 +254,28 @@ mod tests {
         let call = encode_quote_exact_output(&tokens, &[500, 3000], "777").unwrap();
         assert!(call.starts_with("0x2f80bb1d"));
         let path = &call[2 + 8 + 64 * 3..];
-        assert!(path.starts_with(&format!("{:040x}{:06x}{:040x}{:06x}{:040x}", 3, 3000, 2, 500, 1)));
+        assert!(path.starts_with(&format!(
+            "{:040x}{:06x}{:040x}{:06x}{:040x}",
+            3, 3000, 2, 500, 1
+        )));
         assert_eq!(call.len(), 2 + 8 + 64 * 3 + 192);
     }
 
     #[test]
     fn rejects_invalid_exact_output_route() {
         assert!(encode_quote_exact_output(&[address(1)], &[], "1").is_none());
-        assert!(encode_quote_exact_output(&[address(1), address(2)], &[0x0100_0000], "1").is_none());
+        assert!(
+            encode_quote_exact_output(&[address(1), address(2)], &[0x0100_0000], "1").is_none()
+        );
     }
 
     #[test]
     fn decodes_exact_output_amount_in_and_gas_words() {
         let words = [999_u64, 128, 128, 45678].map(|v| format!("{v:064x}"));
-        assert_eq!(decode_quote_exact_output(&format!("0x{}", words.join(""))), Some(("999".to_owned(), "45678".to_owned())));
+        assert_eq!(
+            decode_quote_exact_output(&format!("0x{}", words.join(""))),
+            Some(("999".to_owned(), "45678".to_owned()))
+        );
     }
 
     #[test]
