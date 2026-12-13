@@ -9,7 +9,7 @@ mod v3_pool;
 
 use api::{
     record_opportunity, record_pool, record_transaction, record_v3_pool, serve, set_connected,
-    AppState, DashboardSnapshot,
+    AppState, DashboardSnapshot, HistoryStore,
 };
 use futures_util::{SinkExt, StreamExt};
 use metrics::{summary_interval, PendingMetrics};
@@ -56,8 +56,21 @@ async fn main() {
         )
         .init();
 
+    let history_path = std::env::var("SANDSTORM_HISTORY_PATH")
+        .unwrap_or_else(|_| "./data/history.jsonl".to_owned());
+    let history = match HistoryStore::new(std::path::PathBuf::from(&history_path)) {
+        Ok(store) => {
+            info!(path = %history_path, "append-only pool history enabled");
+            Some(Arc::new(std::sync::Mutex::new(store)))
+        }
+        Err(err) => {
+            warn!(path = %history_path, error = %err, "pool history disabled because storage could not be opened");
+            None
+        }
+    };
     let state = AppState {
         dashboard: Arc::new(RwLock::new(DashboardSnapshot::default())),
+        history,
     };
     let port = std::env::var("PORT")
         .ok()
