@@ -9,8 +9,7 @@ mod v3_pool;
 
 use api::{
     record_opportunity, record_pool, record_transaction, record_v2_venue_lookup, record_v3_pool,
-    serve, set_connected,
-    AppState, DashboardSnapshot, HistoryStore,
+    serve, set_connected, AppState, DashboardSnapshot, HistoryStore,
 };
 use futures_util::{SinkExt, StreamExt};
 use metrics::{summary_interval, PendingMetrics};
@@ -147,14 +146,8 @@ async fn discover_candidate_pools(
                     continue;
                 }
                 None => {
-                    record_v2_venue_lookup(
-                        state,
-                        venue,
-                        factory_address,
-                        "invalid_response",
-                        None,
-                    )
-                    .await;
+                    record_v2_venue_lookup(state, venue, factory_address, "invalid_response", None)
+                        .await;
                     warn!(
                         transaction_hash,
                         venue,

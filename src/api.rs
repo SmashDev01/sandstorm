@@ -1848,9 +1848,11 @@ pub async fn record_v2_venue_lookup(
     pair_address: Option<&str>,
 ) {
     let mut snapshot = state.dashboard.write().await;
-    let metrics = if let Some(metrics) = snapshot.v2_venue_metrics.iter_mut().find(|item| {
-        item.factory_address.eq_ignore_ascii_case(factory_address)
-    }) {
+    let metrics = if let Some(metrics) = snapshot
+        .v2_venue_metrics
+        .iter_mut()
+        .find(|item| item.factory_address.eq_ignore_ascii_case(factory_address))
+    {
         metrics
     } else {
         snapshot.v2_venue_metrics.push(V2VenueMetrics {
