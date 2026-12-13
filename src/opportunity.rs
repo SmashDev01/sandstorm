@@ -144,6 +144,7 @@ fn address_string(bytes: &[u8], index: usize) -> Option<String> {
     ))
 }
 
+#[allow(clippy::manual_is_multiple_of)]
 fn decode_v3_packed_path(path: &[u8]) -> Option<Vec<String>> {
     if path.len() < 43 || (path.len() - 20) % 23 != 0 {
         return None;
