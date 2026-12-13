@@ -154,6 +154,10 @@ async fn discover_candidate_pools(
                 reserve0: reserve0.to_string(),
                 reserve1: reserve1.to_string(),
                 reserve_timestamp,
+                observed_at_unix_secs: std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_secs(),
             },
         )
         .await;
