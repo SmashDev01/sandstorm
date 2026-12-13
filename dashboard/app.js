@@ -344,6 +344,88 @@ if (backtestButton) {
   });
 }
 
+
+const historyV2Form = document.getElementById("history-v2-form");
+if (historyV2Form) {
+  historyV2Form.addEventListener("submit", async event => {
+    event.preventDefault();
+    if (!historyV2Form.reportValidity()) return;
+    const tokenIn = document.getElementById("history-token-in").value.trim();
+    const tokenOut = document.getElementById("history-token-out").value.trim();
+    const amountIn = document.getElementById("history-amount-in").value.trim();
+    const feeBps = Number(document.getElementById("history-fee-bps").value);
+    const gasCost = document.getElementById("history-gas-cost").value.trim();
+    const safetyBps = Number(document.getElementById("history-safety-bps").value);
+    const poolAddress = document.getElementById("history-pool-address").value.trim();
+    const message = document.getElementById("history-v2-message");
+    const results = document.getElementById("history-v2-results");
+    if (tokenIn.toLowerCase() === tokenOut.toLowerCase()) {
+      message.textContent = "Token addresses must be different.";
+      return;
+    }
+    const button = document.getElementById("run-history-v2");
+    button.disabled = true;
+    button.textContent = "REPLAYING RECORDED STATES…";
+    results.hidden = true;
+    message.textContent = "Reading the latest recorded V2 reserve snapshots and calculating theoretical quotes…";
+    try {
+      const body = {
+        token_in: tokenIn,
+        token_out: tokenOut,
+        amount_in: amountIn,
+        fee_bps: feeBps,
+        gas_cost_input_token: gasCost,
+        safety_margin_bps: safetyBps
+      };
+      if (poolAddress) body.pool_address = poolAddress;
+      const response = await fetch("/api/history/backtest-v2", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        cache: "no-store",
+        body: JSON.stringify(body)
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.error || payload.message || "Historical replay failed (HTTP " + response.status + ").");
+      results.textContent = JSON.stringify(payload, null, 2);
+      results.hidden = false;
+      message.textContent = "Replay complete across " + payload.matched_snapshots + " matching recorded snapshots. Net PnL uses your gas-cost assumption.";
+    } catch (error) {
+      message.textContent = error.message || "Unable to replay history.";
+    } finally {
+      button.disabled = false;
+      button.textContent = "REPLAY RECORDED V2 SNAPSHOTS ↗";
+    }
+  });
+}
+
+const exportHistoryButton = document.getElementById("export-history");
+if (exportHistoryButton) {
+  exportHistoryButton.addEventListener("click", async () => {
+    const count = document.getElementById("history-count");
+    exportHistoryButton.disabled = true;
+    count.textContent = "FETCHING ARCHIVE…";
+    try {
+      const response = await fetch("/api/history", { cache: "no-store" });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.error || payload.message || "History export failed (HTTP " + response.status + ").");
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "sandstorm-history-" + new Date().toISOString().replace(/[:.]/g, "-") + ".json";
+      document.body.append(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      count.textContent = payload.count + " EVENTS EXPORTED";
+    } catch (error) {
+      count.textContent = error.message || "EXPORT FAILED";
+    } finally {
+      exportHistoryButton.disabled = false;
+    }
+  });
+}
+
 async function refreshTelemetry() {
   try {
     const [statusResponse, transactionsResponse, poolsResponse, v3PoolsResponse] = await Promise.all([
