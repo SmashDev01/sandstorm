@@ -75,6 +75,13 @@ This is an observation archive, not a complete chain history or a backtest datas
 The Railway service currently has no attached volume. Its container filesystem is not durable across replacement/redeploy. For durable history, attach a Railway volume mounted at `/data` and set `SANDSTORM_HISTORY_PATH=/data/history.jsonl`. Without that volume, collection works while the current container lives but can be lost on redeploy.
 
 
+## Unsigned executor calldata builder (not an execution service)
+
+- `POST /api/executor/calldata` — ABI-encodes an unsigned call to the owner-controlled executor for either `v2_then_v3` or `v3_then_v2`. Supply the deployed contract address, approved router addresses, token pair, V3 fee tier, raw integer input/minimum amounts, minimum profit, and deadline as strings where applicable.
+- The response contains Ethereum mainnet `chain_id`, `to`, `data`, and `value: 0x0`. The endpoint never signs or submits a transaction.
+- For `v3_then_v2`, the encoder orders router arguments to match the Solidity function's V3-first signature.
+- This endpoint does not confirm that the contract is deployed, the router addresses are approved, the executor has token balance, the allowances are available, or that the route is currently profitable. Minimum outputs must come from fresh, route-specific quotes. Simulate the exact transaction with the intended sender before any signing.
+
 ## Exact transaction gas estimation (read-only)
 
 The API exposes `POST /api/gas/estimate` for Ethereum JSON-RPC `eth_estimateGas` against the latest state. Example request:
