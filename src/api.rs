@@ -295,15 +295,14 @@ async fn backtest_history_v2(
         let Some(data) = event.get("data") else { continue; };
         let get = |key: &str| data.get(key).and_then(serde_json::Value::as_str).unwrap_or("");
         let token0 = get("token0");
-        let token1 = get("token_in");
-        let stored_token_out = get("token_out");
+        let observed_token_in = get("token_in");
+        let observed_token_out = get("token_out");
         let pair = get("pair_address");
-        let token1 = if !token1.is_empty() { token1 } else { stored_token_out };
         let pair_matches = request.pool_address.as_ref()
             .is_none_or(|address| address.eq_ignore_ascii_case(pair));
         let pair_tokens_match =
-            (token0.eq_ignore_ascii_case(&request.token_in) && token1.eq_ignore_ascii_case(&request.token_out))
-            || (token0.eq_ignore_ascii_case(&request.token_out) && token1.eq_ignore_ascii_case(&request.token_in));
+            (observed_token_in.eq_ignore_ascii_case(&request.token_in) && observed_token_out.eq_ignore_ascii_case(&request.token_out))
+            || (observed_token_in.eq_ignore_ascii_case(&request.token_out) && observed_token_out.eq_ignore_ascii_case(&request.token_in));
         if !pair_matches || !pair_tokens_match { continue; }
         let (Ok(reserve0), Ok(reserve1)) = (get("reserve0").parse::<u128>(), get("reserve1").parse::<u128>()) else { continue; };
         let (reserve_in, reserve_out) = if token0.eq_ignore_ascii_case(&request.token_in) {
