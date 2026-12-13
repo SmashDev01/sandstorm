@@ -1,7 +1,11 @@
 use crate::{
     backtest::{run_backtest, BacktestRequest, BacktestResult},
     opportunity::OpportunityCandidate,
-    pool::{decode_decimals, decode_pair_address, decode_reserves, decode_token_address, encode_decimals, encode_get_pair, encode_get_reserves, encode_token0, encode_token1, eth_call_request, PoolSnapshot, V2_VENUES},
+    pool::{
+        decode_decimals, decode_pair_address, decode_reserves, decode_token_address,
+        encode_decimals, encode_get_pair, encode_get_reserves, encode_token0, encode_token1,
+        eth_call_request, PoolSnapshot, V2_VENUES,
+    },
     quote::constant_product_amount_out,
     simulator::{estimate_v2_round_trip, V2RoundTripInput},
     v3_pool::{
@@ -1127,14 +1131,26 @@ async fn compare_cross_protocol(
 
     // Refresh the requested pair directly against the V3 factory at evaluation time.
     // This avoids depending on a matching pending transaction having triggered background discovery.
-    let discovery_endpoint = std::env::var("ETH_WS_URL").ok()
+    let discovery_endpoint = std::env::var("ETH_WS_URL")
+        .ok()
         .filter(|value| !value.trim().is_empty())
-        .ok_or((StatusCode::SERVICE_UNAVAILABLE, "ETH_WS_URL is not configured".to_owned()))?;
-    let (mut discovery_socket, _) = connect_async(&discovery_endpoint).await.map_err(|error| (
-        StatusCode::BAD_GATEWAY, format!("V3 discovery RPC connection failed: {error}")))?;
+        .ok_or((
+            StatusCode::SERVICE_UNAVAILABLE,
+            "ETH_WS_URL is not configured".to_owned(),
+        ))?;
+    let (mut discovery_socket, _) = connect_async(&discovery_endpoint).await.map_err(|error| {
+        (
+            StatusCode::BAD_GATEWAY,
+            format!("V3 discovery RPC connection failed: {error}"),
+        )
+    })?;
     let _ = discover_v3_pair_on_demand(
-        &mut discovery_socket, &state, &request.token_in, &request.token_out
-    ).await;
+        &mut discovery_socket,
+        &state,
+        &request.token_in,
+        &request.token_out,
+    )
+    .await;
     drop(discovery_socket);
 
     let snapshot = state.dashboard.read().await;
@@ -1543,10 +1559,14 @@ where
 {
     let request = eth_call_request(request_id, to, calldata)
         .ok_or_else(|| "Could not construct pool-discovery eth_call".to_owned())?;
-    socket.send(Message::Text(request.to_string().into())).await
+    socket
+        .send(Message::Text(request.to_string().into()))
+        .await
         .map_err(|error| format!("Pool-discovery RPC send failed: {error}"))?;
     loop {
-        let message = socket.next().await
+        let message = socket
+            .next()
+            .await
             .ok_or_else(|| "RPC closed during pool discovery".to_owned())?
             .map_err(|error| format!("Pool-discovery RPC receive failed: {error}"))?;
         match message {
@@ -1559,11 +1579,15 @@ where
                 if let Some(error) = response.get("error") {
                     return Err(format!("Pool-discovery eth_call failed: {error}"));
                 }
-                return response.get("result").and_then(serde_json::Value::as_str)
+                return response
+                    .get("result")
+                    .and_then(serde_json::Value::as_str)
                     .map(str::to_owned)
                     .ok_or_else(|| "Pool-discovery RPC response omitted result".to_owned());
             }
-            Message::Ping(payload) => socket.send(Message::Pong(payload)).await
+            Message::Ping(payload) => socket
+                .send(Message::Pong(payload))
+                .await
                 .map_err(|error| format!("Pool-discovery pong failed: {error}"))?,
             Message::Close(_) => return Err("RPC closed during pool discovery".to_owned()),
             _ => {}
@@ -1584,36 +1608,87 @@ where
     for (index, (venue, factory)) in V2_VENUES.iter().enumerate() {
         let calldata = encode_get_pair(token_in, token_out)
             .ok_or_else(|| "Invalid token pair for V2 factory lookup".to_owned())?;
-        let pair_result = rpc_eth_call(socket, 13000 + index as u64 * 10, factory, &calldata).await?;
-        let Some(pair_address) = decode_pair_address(&pair_result).flatten() else { continue; };
-        let token0_result = rpc_eth_call(socket, 13001 + index as u64 * 10, &pair_address, &encode_token0()).await?;
-        let token1_result = rpc_eth_call(socket, 13002 + index as u64 * 10, &pair_address, &encode_token1()).await?;
-        let reserves_result = rpc_eth_call(socket, 13003 + index as u64 * 10, &pair_address, &encode_get_reserves()).await?;
+        let pair_result =
+            rpc_eth_call(socket, 13000 + index as u64 * 10, factory, &calldata).await?;
+        let Some(pair_address) = decode_pair_address(&pair_result).flatten() else {
+            continue;
+        };
+        let token0_result = rpc_eth_call(
+            socket,
+            13001 + index as u64 * 10,
+            &pair_address,
+            &encode_token0(),
+        )
+        .await?;
+        let token1_result = rpc_eth_call(
+            socket,
+            13002 + index as u64 * 10,
+            &pair_address,
+            &encode_token1(),
+        )
+        .await?;
+        let reserves_result = rpc_eth_call(
+            socket,
+            13003 + index as u64 * 10,
+            &pair_address,
+            &encode_get_reserves(),
+        )
+        .await?;
         let (Some(token0), Some(token1), Some((reserve0, reserve1, reserve_timestamp))) = (
-            decode_token_address(&token0_result), decode_token_address(&token1_result),
+            decode_token_address(&token0_result),
+            decode_token_address(&token1_result),
             decode_reserves(&reserves_result),
-        ) else { continue; };
-        if reserve0 == 0 || reserve1 == 0 { continue; }
-        let decimals0_result = rpc_eth_call(socket, 13004 + index as u64 * 10, &token0, &encode_decimals()).await.ok();
-        let decimals1_result = rpc_eth_call(socket, 13005 + index as u64 * 10, &token1, &encode_decimals()).await.ok();
+        ) else {
+            continue;
+        };
+        if reserve0 == 0 || reserve1 == 0 {
+            continue;
+        }
+        let decimals0_result = rpc_eth_call(
+            socket,
+            13004 + index as u64 * 10,
+            &token0,
+            &encode_decimals(),
+        )
+        .await
+        .ok();
+        let decimals1_result = rpc_eth_call(
+            socket,
+            13005 + index as u64 * 10,
+            &token1,
+            &encode_decimals(),
+        )
+        .await
+        .ok();
         let observed_at_unix_secs = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs();
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
         discovered.push(PoolSnapshot {
             transaction_hash: "on_demand_evaluator_discovery".to_owned(),
-            token_in: token_in.to_owned(), token_out: token_out.to_owned(),
-            pair_address, venue: (*venue).to_owned(), factory_address: (*factory).to_owned(),
-            token0, token0_decimals: decimals0_result.as_deref().and_then(decode_decimals),
+            token_in: token_in.to_owned(),
+            token_out: token_out.to_owned(),
+            pair_address,
+            venue: (*venue).to_owned(),
+            factory_address: (*factory).to_owned(),
+            token0,
+            token0_decimals: decimals0_result.as_deref().and_then(decode_decimals),
             token1_decimals: decimals1_result.as_deref().and_then(decode_decimals),
-            reserve0: reserve0.to_string(), reserve1: reserve1.to_string(),
-            reserve_timestamp, observed_at_unix_secs,
+            reserve0: reserve0.to_string(),
+            reserve1: reserve1.to_string(),
+            reserve_timestamp,
+            observed_at_unix_secs,
         });
     }
     let count = discovered.len();
     if count > 0 {
         let mut snapshot = state.dashboard.write().await;
         for pool in discovered {
-            if let Some(existing) = snapshot.pools.iter_mut().find(|item|
-                item.pair_address.eq_ignore_ascii_case(&pool.pair_address)) {
+            if let Some(existing) = snapshot
+                .pools
+                .iter_mut()
+                .find(|item| item.pair_address.eq_ignore_ascii_case(&pool.pair_address))
+            {
                 *existing = pool;
             } else {
                 snapshot.pools.push(pool);
@@ -1636,24 +1711,57 @@ where
     for (index, fee_tier) in [100_u32, 500, 3000, 10000].into_iter().enumerate() {
         let pool_data = encode_get_pool(token_in, token_out, fee_tier)
             .ok_or_else(|| "Invalid token pair for V3 factory lookup".to_owned())?;
-        let pool_result = rpc_eth_call(socket, 12000 + index as u64 * 5,
-            UNISWAP_V3_FACTORY, &pool_data).await?;
-        let Some(pool_address) = decode_pool_address(&pool_result).flatten() else { continue; };
-        let token0_result = rpc_eth_call(socket, 12001 + index as u64 * 5,
-            &pool_address, "0x0dfe1681").await?;
-        let token1_result = rpc_eth_call(socket, 12002 + index as u64 * 5,
-            &pool_address, "0xd21220a7").await?;
-        let liquidity_result = rpc_eth_call(socket, 12003 + index as u64 * 5,
-            &pool_address, &encode_liquidity()).await?;
+        let pool_result = rpc_eth_call(
+            socket,
+            12000 + index as u64 * 5,
+            UNISWAP_V3_FACTORY,
+            &pool_data,
+        )
+        .await?;
+        let Some(pool_address) = decode_pool_address(&pool_result).flatten() else {
+            continue;
+        };
+        let token0_result = rpc_eth_call(
+            socket,
+            12001 + index as u64 * 5,
+            &pool_address,
+            "0x0dfe1681",
+        )
+        .await?;
+        let token1_result = rpc_eth_call(
+            socket,
+            12002 + index as u64 * 5,
+            &pool_address,
+            "0xd21220a7",
+        )
+        .await?;
+        let liquidity_result = rpc_eth_call(
+            socket,
+            12003 + index as u64 * 5,
+            &pool_address,
+            &encode_liquidity(),
+        )
+        .await?;
         let (Some(token0), Some(token1), Some(liquidity)) = (
             decode_token_address(&token0_result),
             decode_token_address(&token1_result),
             decode_liquidity(&liquidity_result),
-        ) else { continue; };
-        if liquidity.parse::<u128>().unwrap_or(0) == 0 { continue; }
-        let slot0_result = rpc_eth_call(socket, 12004 + index as u64 * 5,
-            &pool_address, &encode_slot0()).await?;
-        let Some((sqrt_price_x96, tick)) = decode_slot0(&slot0_result) else { continue; };
+        ) else {
+            continue;
+        };
+        if liquidity.parse::<u128>().unwrap_or(0) == 0 {
+            continue;
+        }
+        let slot0_result = rpc_eth_call(
+            socket,
+            12004 + index as u64 * 5,
+            &pool_address,
+            &encode_slot0(),
+        )
+        .await?;
+        let Some((sqrt_price_x96, tick)) = decode_slot0(&slot0_result) else {
+            continue;
+        };
         discovered.push(V3PoolSnapshot {
             transaction_hash: "on_demand_evaluator_discovery".to_owned(),
             token_in: token_in.to_owned(),
@@ -1668,15 +1776,20 @@ where
             tick,
             liquidity,
             observed_at_unix_secs: std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs(),
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs(),
         });
     }
     let count = discovered.len();
     if count > 0 {
         let mut snapshot = state.dashboard.write().await;
         for pool in discovered {
-            if let Some(existing) = snapshot.v3_pools.iter_mut().find(|item|
-                item.pool_address.eq_ignore_ascii_case(&pool.pool_address)) {
+            if let Some(existing) = snapshot
+                .v3_pools
+                .iter_mut()
+                .find(|item| item.pool_address.eq_ignore_ascii_case(&pool.pool_address))
+            {
                 *existing = pool;
             } else {
                 snapshot.v3_pools.push(pool);
@@ -1690,13 +1803,17 @@ async fn simulate_cross_venue_arbitrage(
     State(state): State<AppState>,
     Json(request): Json<CrossProtocolCompareRequest>,
 ) -> Result<Json<CrossVenueArbitrageSimulation>, (StatusCode, String)> {
-    let amount_in = request.amount_in.parse::<u128>().map_err(|_| (
-        StatusCode::BAD_REQUEST,
-        "amount_in must be a positive integer string".to_owned(),
-    ))?;
+    let amount_in = request.amount_in.parse::<u128>().map_err(|_| {
+        (
+            StatusCode::BAD_REQUEST,
+            "amount_in must be a positive integer string".to_owned(),
+        )
+    })?;
     if amount_in == 0 || request.v2_fee_bps >= 10_000 {
-        return Err((StatusCode::BAD_REQUEST,
-            "amount_in must be positive and v2_fee_bps must be below 10000".to_owned()));
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "amount_in must be positive and v2_fee_bps must be below 10000".to_owned(),
+        ));
     }
     let forward_path = vec![request.token_in.clone(), request.token_out.clone()];
     let reverse_path = vec![request.token_out.clone(), request.token_in.clone()];
@@ -1707,66 +1824,116 @@ async fn simulate_cross_venue_arbitrage(
 
     // The dashboard calls this handler for EST. NET EDGE. Refresh V3 factory
     // pools here (not only in the separate manual comparison handler).
-    let discovery_endpoint = std::env::var("ETH_WS_URL").ok()
+    let discovery_endpoint = std::env::var("ETH_WS_URL")
+        .ok()
         .filter(|value| !value.trim().is_empty())
-        .ok_or((StatusCode::SERVICE_UNAVAILABLE, "ETH_WS_URL is not configured".to_owned()))?;
-    let (mut discovery_socket, _) = connect_async(&discovery_endpoint).await.map_err(|error| (
-        StatusCode::BAD_GATEWAY, format!("V3 discovery RPC connection failed: {error}")))?;
+        .ok_or((
+            StatusCode::SERVICE_UNAVAILABLE,
+            "ETH_WS_URL is not configured".to_owned(),
+        ))?;
+    let (mut discovery_socket, _) = connect_async(&discovery_endpoint).await.map_err(|error| {
+        (
+            StatusCode::BAD_GATEWAY,
+            format!("V3 discovery RPC connection failed: {error}"),
+        )
+    })?;
     discover_v3_pair_on_demand(
-        &mut discovery_socket, &state, &request.token_in, &request.token_out
-    ).await.map_err(|error| (
-        StatusCode::BAD_GATEWAY, format!("V3 pool discovery failed: {error}")))?;
+        &mut discovery_socket,
+        &state,
+        &request.token_in,
+        &request.token_out,
+    )
+    .await
+    .map_err(|error| {
+        (
+            StatusCode::BAD_GATEWAY,
+            format!("V3 pool discovery failed: {error}"),
+        )
+    })?;
     discover_v2_pair_on_demand(
-        &mut discovery_socket, &state, &request.token_in, &request.token_out
-    ).await.map_err(|error| (
-        StatusCode::BAD_GATEWAY, format!("V2 pool discovery failed: {error}")))?;
+        &mut discovery_socket,
+        &state,
+        &request.token_in,
+        &request.token_out,
+    )
+    .await
+    .map_err(|error| {
+        (
+            StatusCode::BAD_GATEWAY,
+            format!("V2 pool discovery failed: {error}"),
+        )
+    })?;
     drop(discovery_socket);
 
     let snapshot = state.dashboard.read().await;
     let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs();
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
 
-    let v2_pool = snapshot.pools.iter()
+    let v2_pool = snapshot
+        .pools
+        .iter()
         .filter(|pool| {
             (pool.token_in.eq_ignore_ascii_case(&request.token_in)
                 && pool.token_out.eq_ignore_ascii_case(&request.token_out))
-            || (pool.token_in.eq_ignore_ascii_case(&request.token_out)
-                && pool.token_out.eq_ignore_ascii_case(&request.token_in))
+                || (pool.token_in.eq_ignore_ascii_case(&request.token_out)
+                    && pool.token_out.eq_ignore_ascii_case(&request.token_in))
         })
         .filter(|pool| now.saturating_sub(pool.observed_at_unix_secs) <= MAX_POOL_RESERVE_AGE_SECS)
         .max_by_key(|pool| pool.observed_at_unix_secs)
         .cloned();
 
     let v2_quote = if let Some(pool) = &v2_pool {
-        let reserve0 = pool.reserve0.parse::<u128>().map_err(|_| (
-            StatusCode::BAD_GATEWAY, "Stored V2 reserve0 is invalid".to_owned()))?;
-        let reserve1 = pool.reserve1.parse::<u128>().map_err(|_| (
-            StatusCode::BAD_GATEWAY, "Stored V2 reserve1 is invalid".to_owned()))?;
+        let reserve0 = pool.reserve0.parse::<u128>().map_err(|_| {
+            (
+                StatusCode::BAD_GATEWAY,
+                "Stored V2 reserve0 is invalid".to_owned(),
+            )
+        })?;
+        let reserve1 = pool.reserve1.parse::<u128>().map_err(|_| {
+            (
+                StatusCode::BAD_GATEWAY,
+                "Stored V2 reserve1 is invalid".to_owned(),
+            )
+        })?;
         let (reserve_in, reserve_out) = if request.token_in.eq_ignore_ascii_case(&pool.token0) {
             (reserve0, reserve1)
         } else if request.token_out.eq_ignore_ascii_case(&pool.token0) {
             (reserve1, reserve0)
         } else {
-            return Err((StatusCode::BAD_GATEWAY,
-                "Stored V2 pool token orientation is inconsistent".to_owned()));
+            return Err((
+                StatusCode::BAD_GATEWAY,
+                "Stored V2 pool token orientation is inconsistent".to_owned(),
+            ));
         };
-        let forward_out = constant_product_amount_out(
-            amount_in, reserve_in, reserve_out, request.v2_fee_bps
-        ).ok_or((StatusCode::BAD_REQUEST,
-            "V2 forward quote inputs are invalid or arithmetic overflowed".to_owned()))?;
+        let forward_out =
+            constant_product_amount_out(amount_in, reserve_in, reserve_out, request.v2_fee_bps)
+                .ok_or((
+                    StatusCode::BAD_REQUEST,
+                    "V2 forward quote inputs are invalid or arithmetic overflowed".to_owned(),
+                ))?;
         Some((reserve_in, reserve_out, forward_out))
-    } else { None };
+    } else {
+        None
+    };
 
-    let mut v3_pools: Vec<V3PoolSnapshot> = snapshot.v3_pools.iter()
+    let mut v3_pools: Vec<V3PoolSnapshot> = snapshot
+        .v3_pools
+        .iter()
         .filter(|pool| {
             ((pool.token0.eq_ignore_ascii_case(&request.token_in)
                 && pool.token1.eq_ignore_ascii_case(&request.token_out))
-            || (pool.token1.eq_ignore_ascii_case(&request.token_in)
-                && pool.token0.eq_ignore_ascii_case(&request.token_out)))
-            && now.saturating_sub(pool.observed_at_unix_secs) <= MAX_POOL_RESERVE_AGE_SECS
-            && pool.liquidity.parse::<u128>().is_ok_and(|liquidity| liquidity > 0)
+                || (pool.token1.eq_ignore_ascii_case(&request.token_in)
+                    && pool.token0.eq_ignore_ascii_case(&request.token_out)))
+                && now.saturating_sub(pool.observed_at_unix_secs) <= MAX_POOL_RESERVE_AGE_SECS
+                && pool
+                    .liquidity
+                    .parse::<u128>()
+                    .is_ok_and(|liquidity| liquidity > 0)
         })
-        .cloned().collect();
+        .cloned()
+        .collect();
     v3_pools.sort_by_key(|pool| std::cmp::Reverse(pool.observed_at_unix_secs));
     let mut seen_addresses = std::collections::BTreeSet::new();
     v3_pools.retain(|pool| seen_addresses.insert(pool.pool_address.to_ascii_lowercase()));
@@ -1782,12 +1949,19 @@ async fn simulate_cross_venue_arbitrage(
             "Fresh V2 pool found, but no fresh non-zero-liquidity V3 pool was discovered for this token pair".to_owned()));
     }
 
-    let endpoint = std::env::var("ETH_WS_URL").ok()
+    let endpoint = std::env::var("ETH_WS_URL")
+        .ok()
         .filter(|value| !value.trim().is_empty())
-        .ok_or((StatusCode::SERVICE_UNAVAILABLE,
-            "ETH_WS_URL is not configured".to_owned()))?;
-    let (mut socket, _) = connect_async(&endpoint).await.map_err(|error| (
-        StatusCode::BAD_GATEWAY, format!("RPC WebSocket connection failed: {error}")))?;
+        .ok_or((
+            StatusCode::SERVICE_UNAVAILABLE,
+            "ETH_WS_URL is not configured".to_owned(),
+        ))?;
+    let (mut socket, _) = connect_async(&endpoint).await.map_err(|error| {
+        (
+            StatusCode::BAD_GATEWAY,
+            format!("RPC WebSocket connection failed: {error}"),
+        )
+    })?;
 
     let mut cycles = Vec::with_capacity(v3_pools.len() * 2 + v3_pools.len() * v3_pools.len());
     let mut request_id = 4000_u64;
@@ -1797,8 +1971,14 @@ async fn simulate_cross_venue_arbitrage(
     {
         for pool in &v3_pools {
             match quote_v3_exact_input_rpc(
-                &mut socket, request_id, &reverse_path, pool.fee_tier, v2_forward_out
-            ).await {
+                &mut socket,
+                request_id,
+                &reverse_path,
+                pool.fee_tier,
+                v2_forward_out,
+            )
+            .await
+            {
                 Ok((returned, gas_estimate)) => cycles.push(CrossVenueCycle {
                     route: "uniswap_v2_then_uniswap_v3",
                     v3_pool_address: pool.pool_address.clone(),
@@ -1808,29 +1988,49 @@ async fn simulate_cross_venue_arbitrage(
                     gross_profit: Some(signed_profit(returned, amount_in)),
                     profitable_before_gas: Some(returned > amount_in),
                     v3_gas_estimate: Some(gas_estimate.to_string()),
-                    estimated_gas_units: None, gas_cost_eth_wei: None,
-                    gas_cost_start_token: None, net_profit_start_token: None,
-                    profitable_after_gas: None, gas_conversion_error: None, error: None,
+                    estimated_gas_units: None,
+                    gas_cost_eth_wei: None,
+                    gas_cost_start_token: None,
+                    net_profit_start_token: None,
+                    profitable_after_gas: None,
+                    gas_conversion_error: None,
+                    error: None,
                 }),
                 Err(error) => cycles.push(CrossVenueCycle {
                     route: "uniswap_v2_then_uniswap_v3",
                     v3_pool_address: pool.pool_address.clone(),
                     v3_fee_tier: pool.fee_tier,
                     first_leg_amount_out: Some(v2_forward_out.to_string()),
-                    amount_returned: None, gross_profit: None, profitable_before_gas: None,
-                    v3_gas_estimate: None, estimated_gas_units: None, gas_cost_eth_wei: None,
-                    gas_cost_start_token: None, net_profit_start_token: None,
-                    profitable_after_gas: None, gas_conversion_error: None, error: Some(error),
+                    amount_returned: None,
+                    gross_profit: None,
+                    profitable_before_gas: None,
+                    v3_gas_estimate: None,
+                    estimated_gas_units: None,
+                    gas_cost_eth_wei: None,
+                    gas_cost_start_token: None,
+                    net_profit_start_token: None,
+                    profitable_after_gas: None,
+                    gas_conversion_error: None,
+                    error: Some(error),
                 }),
             }
             request_id += 1;
 
             match quote_v3_exact_input_rpc(
-                &mut socket, request_id, &forward_path, pool.fee_tier, amount_in
-            ).await {
+                &mut socket,
+                request_id,
+                &forward_path,
+                pool.fee_tier,
+                amount_in,
+            )
+            .await
+            {
                 Ok((v3_forward_out, gas_estimate)) => {
                     let reverse_out = constant_product_amount_out(
-                        v3_forward_out, reserve_out, reserve_in, request.v2_fee_bps
+                        v3_forward_out,
+                        reserve_out,
+                        reserve_in,
+                        request.v2_fee_bps,
                     );
                     cycles.push(match reverse_out {
                         Some(returned) => CrossVenueCycle {
@@ -1842,33 +2042,51 @@ async fn simulate_cross_venue_arbitrage(
                             gross_profit: Some(signed_profit(returned, amount_in)),
                             profitable_before_gas: Some(returned > amount_in),
                             v3_gas_estimate: Some(gas_estimate.to_string()),
-                            estimated_gas_units: None, gas_cost_eth_wei: None,
-                            gas_cost_start_token: None, net_profit_start_token: None,
-                            profitable_after_gas: None, gas_conversion_error: None, error: None,
+                            estimated_gas_units: None,
+                            gas_cost_eth_wei: None,
+                            gas_cost_start_token: None,
+                            net_profit_start_token: None,
+                            profitable_after_gas: None,
+                            gas_conversion_error: None,
+                            error: None,
                         },
                         None => CrossVenueCycle {
                             route: "uniswap_v3_then_uniswap_v2",
                             v3_pool_address: pool.pool_address.clone(),
                             v3_fee_tier: pool.fee_tier,
                             first_leg_amount_out: Some(v3_forward_out.to_string()),
-                            amount_returned: None, gross_profit: None, profitable_before_gas: None,
+                            amount_returned: None,
+                            gross_profit: None,
+                            profitable_before_gas: None,
                             v3_gas_estimate: Some(gas_estimate.to_string()),
-                            estimated_gas_units: None, gas_cost_eth_wei: None,
-                            gas_cost_start_token: None, net_profit_start_token: None,
-                            profitable_after_gas: None, gas_conversion_error: None,
-                            error: Some("V2 reverse quote failed or arithmetic overflowed".to_owned()),
-                        }
+                            estimated_gas_units: None,
+                            gas_cost_eth_wei: None,
+                            gas_cost_start_token: None,
+                            net_profit_start_token: None,
+                            profitable_after_gas: None,
+                            gas_conversion_error: None,
+                            error: Some(
+                                "V2 reverse quote failed or arithmetic overflowed".to_owned(),
+                            ),
+                        },
                     });
                 }
                 Err(error) => cycles.push(CrossVenueCycle {
                     route: "uniswap_v3_then_uniswap_v2",
                     v3_pool_address: pool.pool_address.clone(),
                     v3_fee_tier: pool.fee_tier,
-                    first_leg_amount_out: None, amount_returned: None, gross_profit: None,
-                    profitable_before_gas: None, v3_gas_estimate: None,
-                    estimated_gas_units: None, gas_cost_eth_wei: None,
-                    gas_cost_start_token: None, net_profit_start_token: None,
-                    profitable_after_gas: None, gas_conversion_error: None, error: Some(error),
+                    first_leg_amount_out: None,
+                    amount_returned: None,
+                    gross_profit: None,
+                    profitable_before_gas: None,
+                    v3_gas_estimate: None,
+                    estimated_gas_units: None,
+                    gas_cost_eth_wei: None,
+                    gas_cost_start_token: None,
+                    net_profit_start_token: None,
+                    profitable_after_gas: None,
+                    gas_conversion_error: None,
+                    error: Some(error),
                 }),
             }
             request_id += 1;
@@ -1884,60 +2102,93 @@ async fn simulate_cross_venue_arbitrage(
                 (second, first, "uniswap_v3_pool_b_then_v3_pool_a"),
             ] {
                 let forward = quote_v3_exact_input_rpc(
-                    &mut socket, request_id, &forward_path, forward_pool.fee_tier, amount_in
-                ).await;
+                    &mut socket,
+                    request_id,
+                    &forward_path,
+                    forward_pool.fee_tier,
+                    amount_in,
+                )
+                .await;
                 request_id += 1;
                 match forward {
                     Ok((intermediate, gas_forward)) => {
                         let reverse = quote_v3_exact_input_rpc(
-                            &mut socket, request_id, &reverse_path,
-                            reverse_pool.fee_tier, intermediate
-                        ).await;
+                            &mut socket,
+                            request_id,
+                            &reverse_path,
+                            reverse_pool.fee_tier,
+                            intermediate,
+                        )
+                        .await;
                         request_id += 1;
                         match reverse {
                             Ok((returned, gas_reverse)) => {
                                 let total_gas = gas_forward.checked_add(gas_reverse);
                                 cycles.push(CrossVenueCycle {
                                     route: route_name,
-                                    v3_pool_address: format!("{} → {}", forward_pool.pool_address, reverse_pool.pool_address),
+                                    v3_pool_address: format!(
+                                        "{} → {}",
+                                        forward_pool.pool_address, reverse_pool.pool_address
+                                    ),
                                     v3_fee_tier: forward_pool.fee_tier,
                                     first_leg_amount_out: Some(intermediate.to_string()),
                                     amount_returned: Some(returned.to_string()),
                                     gross_profit: Some(signed_profit(returned, amount_in)),
                                     profitable_before_gas: Some(returned > amount_in),
                                     v3_gas_estimate: total_gas.map(|value| value.to_string()),
-                                    estimated_gas_units: None, gas_cost_eth_wei: None,
-                                    gas_cost_start_token: None, net_profit_start_token: None,
+                                    estimated_gas_units: None,
+                                    gas_cost_eth_wei: None,
+                                    gas_cost_start_token: None,
+                                    net_profit_start_token: None,
                                     profitable_after_gas: None,
                                     gas_conversion_error: if total_gas.is_none() {
                                         Some("Combined V3 gas estimate overflow".to_owned())
-                                    } else { None },
+                                    } else {
+                                        None
+                                    },
                                     error: None,
                                 });
                             }
                             Err(error) => cycles.push(CrossVenueCycle {
                                 route: route_name,
-                                v3_pool_address: format!("{} → {}", forward_pool.pool_address, reverse_pool.pool_address),
+                                v3_pool_address: format!(
+                                    "{} → {}",
+                                    forward_pool.pool_address, reverse_pool.pool_address
+                                ),
                                 v3_fee_tier: forward_pool.fee_tier,
                                 first_leg_amount_out: Some(intermediate.to_string()),
-                                amount_returned: None, gross_profit: None,
-                                profitable_before_gas: None, v3_gas_estimate: Some(gas_forward.to_string()),
-                                estimated_gas_units: None, gas_cost_eth_wei: None,
-                                gas_cost_start_token: None, net_profit_start_token: None,
-                                profitable_after_gas: None, gas_conversion_error: None,
+                                amount_returned: None,
+                                gross_profit: None,
+                                profitable_before_gas: None,
+                                v3_gas_estimate: Some(gas_forward.to_string()),
+                                estimated_gas_units: None,
+                                gas_cost_eth_wei: None,
+                                gas_cost_start_token: None,
+                                net_profit_start_token: None,
+                                profitable_after_gas: None,
+                                gas_conversion_error: None,
                                 error: Some(format!("Reverse V3 quote failed: {error}")),
                             }),
                         }
                     }
                     Err(error) => cycles.push(CrossVenueCycle {
                         route: route_name,
-                        v3_pool_address: format!("{} → {}", forward_pool.pool_address, reverse_pool.pool_address),
+                        v3_pool_address: format!(
+                            "{} → {}",
+                            forward_pool.pool_address, reverse_pool.pool_address
+                        ),
                         v3_fee_tier: forward_pool.fee_tier,
-                        first_leg_amount_out: None, amount_returned: None, gross_profit: None,
-                        profitable_before_gas: None, v3_gas_estimate: None,
-                        estimated_gas_units: None, gas_cost_eth_wei: None,
-                        gas_cost_start_token: None, net_profit_start_token: None,
-                        profitable_after_gas: None, gas_conversion_error: None,
+                        first_leg_amount_out: None,
+                        amount_returned: None,
+                        gross_profit: None,
+                        profitable_before_gas: None,
+                        v3_gas_estimate: None,
+                        estimated_gas_units: None,
+                        gas_cost_eth_wei: None,
+                        gas_cost_start_token: None,
+                        net_profit_start_token: None,
+                        profitable_after_gas: None,
+                        gas_conversion_error: None,
                         error: Some(error),
                     }),
                 }
@@ -1948,10 +2199,18 @@ async fn simulate_cross_venue_arbitrage(
     let gas_price = rpc_gas_price(&mut socket, 9000).await.ok();
     const WETH: &str = "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2";
     for (index, cycle) in cycles.iter_mut().enumerate() {
-        let Some(gross_profit) = cycle.gross_profit.as_deref().and_then(|v| v.parse::<i128>().ok()) else {
+        let Some(gross_profit) = cycle
+            .gross_profit
+            .as_deref()
+            .and_then(|v| v.parse::<i128>().ok())
+        else {
             continue;
         };
-        let Some(v3_gas) = cycle.v3_gas_estimate.as_deref().and_then(|v| v.parse::<u128>().ok()) else {
+        let Some(v3_gas) = cycle
+            .v3_gas_estimate
+            .as_deref()
+            .and_then(|v| v.parse::<u128>().ok())
+        else {
             cycle.gas_conversion_error = Some("V3 gas estimate unavailable".to_owned());
             continue;
         };
@@ -1959,7 +2218,11 @@ async fn simulate_cross_venue_arbitrage(
             cycle.gas_conversion_error = Some("Network gas price unavailable".to_owned());
             continue;
         };
-        let overhead = if cycle.route.contains("uniswap_v2") { 150_000_u128 } else { 100_000_u128 };
+        let overhead = if cycle.route.contains("uniswap_v2") {
+            150_000_u128
+        } else {
+            100_000_u128
+        };
         let Some(gas_units) = v3_gas.checked_add(overhead) else {
             cycle.gas_conversion_error = Some("Gas estimate overflow".to_owned());
             continue;
@@ -1968,8 +2231,11 @@ async fn simulate_cross_venue_arbitrage(
             cycle.gas_conversion_error = Some("Gas-cost arithmetic overflow".to_owned());
             continue;
         };
-        let Some(padded_gas_wei) = raw_gas_cost.checked_mul(12_000)
-            .and_then(|v| v.checked_add(9_999)).map(|v| v / 10_000) else {
+        let Some(padded_gas_wei) = raw_gas_cost
+            .checked_mul(12_000)
+            .and_then(|v| v.checked_add(9_999))
+            .map(|v| v / 10_000)
+        else {
             cycle.gas_conversion_error = Some("Padded gas-cost arithmetic overflow".to_owned());
             continue;
         };
@@ -1980,9 +2246,14 @@ async fn simulate_cross_venue_arbitrage(
             let mut converted = None;
             for fee in [500_u32, 3000, 100, 10000] {
                 if let Ok((amount, _)) = quote_v3_exact_input_rpc(
-                    &mut socket, 9100 + index as u64 + u64::from(fee),
-                    &conversion_path, fee, padded_gas_wei
-                ).await {
+                    &mut socket,
+                    9100 + index as u64 + u64::from(fee),
+                    &conversion_path,
+                    fee,
+                    padded_gas_wei,
+                )
+                .await
+                {
                     converted = Some(amount);
                     break;
                 }
@@ -1994,21 +2265,35 @@ async fn simulate_cross_venue_arbitrage(
         if let Some(cost) = gas_cost_token {
             cycle.gas_cost_start_token = Some(cost.to_string());
             let net = if gross_profit >= 0 {
-                (gross_profit as u128).checked_sub(cost).map(|v| v.to_string())
+                (gross_profit as u128)
+                    .checked_sub(cost)
+                    .map(|v| v.to_string())
                     .unwrap_or_else(|| format!("-{}", cost - gross_profit as u128))
             } else {
                 format!("-{}", gross_profit.unsigned_abs().saturating_add(cost))
             };
-            cycle.profitable_after_gas = Some(net.parse::<i128>().ok().is_some_and(|value| value > 0));
+            cycle.profitable_after_gas =
+                Some(net.parse::<i128>().ok().is_some_and(|value| value > 0));
             cycle.net_profit_start_token = Some(net);
         } else {
-            cycle.gas_conversion_error = Some("Could not quote WETH gas cost into the starting token".to_owned());
+            cycle.gas_conversion_error =
+                Some("Could not quote WETH gas cost into the starting token".to_owned());
         }
     }
 
-    let best_gross_return_index = cycles.iter().enumerate().filter_map(|(index, cycle)| {
-        cycle.amount_returned.as_ref()?.parse::<u128>().ok().map(|amount| (index, amount))
-    }).max_by_key(|(_, amount)| *amount).map(|(index, _)| index);
+    let best_gross_return_index = cycles
+        .iter()
+        .enumerate()
+        .filter_map(|(index, cycle)| {
+            cycle
+                .amount_returned
+                .as_ref()?
+                .parse::<u128>()
+                .ok()
+                .map(|amount| (index, amount))
+        })
+        .max_by_key(|(_, amount)| *amount)
+        .map(|(index, _)| index);
 
     Ok(Json(CrossVenueArbitrageSimulation {
         token_in: request.token_in,
