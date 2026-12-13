@@ -210,8 +210,7 @@ async fn discover_candidate_v3_pools(
         for fee_tier in &hop_fee_tiers {
             let calldata = encode_get_pool(token_in, token_out, *fee_tier)
                 .ok_or_else(|| std::io::Error::other("invalid V3 token path or fee tier"))?;
-            let result =
-                eth_call(&mut socket, request_id, UNISWAP_V3_FACTORY, &calldata).await?;
+            let result = eth_call(&mut socket, request_id, UNISWAP_V3_FACTORY, &calldata).await?;
             request_id += 1;
             let Some(pool_address) = decode_pool_address(&result).flatten() else {
                 continue;
@@ -235,7 +234,8 @@ async fn discover_candidate_v3_pools(
             if !matches_path {
                 warn!(
                     transaction_hash,
-                    pool_address, "V3 factory pool token metadata did not match swap path; skipping"
+                    pool_address,
+                    "V3 factory pool token metadata did not match swap path; skipping"
                 );
                 continue;
             }
