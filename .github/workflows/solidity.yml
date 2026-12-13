@@ -5,6 +5,8 @@ on:
     branches: ["main"]
     paths:
       - "contracts/**/*.sol"
+      - "test/**/*.sol"
+      - "foundry.toml"
       - ".github/workflows/solidity.yml"
   pull_request:
     paths:
