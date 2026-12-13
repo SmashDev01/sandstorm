@@ -62,16 +62,26 @@ pub fn evaluate_sample(
     if safety_margin_bps > 10_000 {
         return Err("safety_margin_bps must be between 0 and 10000");
     }
-    let amount_in = input.amount_in.parse::<u128>().map_err(|_| "amount_in must be a u128 integer string")?;
-    let amount_returned = input.amount_returned.parse::<u128>().map_err(|_| "amount_returned must be a u128 integer string")?;
-    let gas_cost = input.gas_cost_input_token.parse::<u128>().map_err(|_| "gas_cost_input_token must be a u128 integer string")?;
+    let amount_in = input
+        .amount_in
+        .parse::<u128>()
+        .map_err(|_| "amount_in must be a u128 integer string")?;
+    let amount_returned = input
+        .amount_returned
+        .parse::<u128>()
+        .map_err(|_| "amount_returned must be a u128 integer string")?;
+    let gas_cost = input
+        .gas_cost_input_token
+        .parse::<u128>()
+        .map_err(|_| "gas_cost_input_token must be a u128 integer string")?;
     if amount_in == 0 {
         return Err("amount_in must be positive");
     }
     let gross_pnl = signed_difference(amount_returned, amount_in);
     let padded_gas_cost = gas_cost
         .checked_mul(10_000 + u128::from(safety_margin_bps))
-        .ok_or("padded gas-cost arithmetic overflow")? / 10_000;
+        .ok_or("padded gas-cost arithmetic overflow")?
+        / 10_000;
     let total_cost = amount_in
         .checked_add(padded_gas_cost)
         .ok_or("total cost arithmetic overflow")?;
@@ -110,14 +120,34 @@ pub fn run_backtest(request: BacktestRequest) -> Result<BacktestResult, &'static
 
     for input in &request.samples {
         let evaluated = evaluate_sample(input, request.safety_margin_bps)?;
-        let gross = evaluated.gross_pnl.parse::<i128>().map_err(|_| "gross PnL exceeds supported aggregate range")?;
-        let net = evaluated.net_pnl.parse::<i128>().map_err(|_| "net PnL exceeds supported aggregate range")?;
-        let gas = evaluated.estimated_gas_cost.parse::<u128>().map_err(|_| "invalid gas cost")?;
-        let padded = evaluated.padded_gas_cost.parse::<u128>().map_err(|_| "invalid padded gas cost")?;
-        total_gross_profit = total_gross_profit.checked_add(gross).ok_or("gross PnL aggregate overflow")?;
-        total_net_profit = total_net_profit.checked_add(net).ok_or("net PnL aggregate overflow")?;
-        total_gas_cost = total_gas_cost.checked_add(gas).ok_or("gas-cost aggregate overflow")?;
-        total_padded_gas_cost = total_padded_gas_cost.checked_add(padded).ok_or("padded gas-cost aggregate overflow")?;
+        let gross = evaluated
+            .gross_pnl
+            .parse::<i128>()
+            .map_err(|_| "gross PnL exceeds supported aggregate range")?;
+        let net = evaluated
+            .net_pnl
+            .parse::<i128>()
+            .map_err(|_| "net PnL exceeds supported aggregate range")?;
+        let gas = evaluated
+            .estimated_gas_cost
+            .parse::<u128>()
+            .map_err(|_| "invalid gas cost")?;
+        let padded = evaluated
+            .padded_gas_cost
+            .parse::<u128>()
+            .map_err(|_| "invalid padded gas cost")?;
+        total_gross_profit = total_gross_profit
+            .checked_add(gross)
+            .ok_or("gross PnL aggregate overflow")?;
+        total_net_profit = total_net_profit
+            .checked_add(net)
+            .ok_or("net PnL aggregate overflow")?;
+        total_gas_cost = total_gas_cost
+            .checked_add(gas)
+            .ok_or("gas-cost aggregate overflow")?;
+        total_padded_gas_cost = total_padded_gas_cost
+            .checked_add(padded)
+            .ok_or("padded gas-cost aggregate overflow")?;
         if evaluated.profitable_after_costs {
             profitable_samples += 1;
         }
@@ -179,7 +209,8 @@ mod tests {
         let result = run_backtest(BacktestRequest {
             samples: vec![sample("1100", "10"), sample("990", "5")],
             safety_margin_bps: 0,
-        }).unwrap();
+        })
+        .unwrap();
         assert_eq!(result.sample_count, 2);
         assert_eq!(result.profitable_samples, 1);
         assert_eq!(result.win_rate_bps, 5_000);
@@ -190,7 +221,15 @@ mod tests {
 
     #[test]
     fn rejects_empty_and_oversized_backtests() {
-        assert!(run_backtest(BacktestRequest { samples: vec![], safety_margin_bps: 0 }).is_err());
-        assert!(run_backtest(BacktestRequest { samples: vec![sample("1000", "1"); 10_001], safety_margin_bps: 0 }).is_err());
+        assert!(run_backtest(BacktestRequest {
+            samples: vec![],
+            safety_margin_bps: 0
+        })
+        .is_err());
+        assert!(run_backtest(BacktestRequest {
+            samples: vec![sample("1000", "1"); 10_001],
+            safety_margin_bps: 0
+        })
+        .is_err());
     }
 }
