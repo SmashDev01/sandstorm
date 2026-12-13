@@ -62,6 +62,102 @@ window.SandstormDashboard = Object.freeze({
   }
 });
 
+
+const compareForm = document.getElementById("compare-form");
+if (compareForm) {
+  const compareButton = document.getElementById("compare-submit");
+  const compareMessage = document.getElementById("compare-message");
+  const compareResults = document.getElementById("compare-results");
+
+  function addResultRow(container, label, value, detail = "") {
+    const row = document.createElement("div");
+    row.className = "compare-result-row";
+    const name = document.createElement("span");
+    name.textContent = label;
+    const amount = document.createElement("strong");
+    amount.textContent = value;
+    row.append(name, amount);
+    if (detail) {
+      const note = document.createElement("small");
+      note.textContent = detail;
+      row.append(note);
+    }
+    container.append(row);
+  }
+
+  compareForm.addEventListener("submit", async event => {
+    event.preventDefault();
+    if (!compareForm.reportValidity()) return;
+    const tokenIn = document.getElementById("compare-token-in").value.trim();
+    const tokenOut = document.getElementById("compare-token-out").value.trim();
+    const amountIn = document.getElementById("compare-amount").value.trim();
+    const feeBps = Number(document.getElementById("compare-fee").value);
+    if (tokenIn.toLowerCase() === tokenOut.toLowerCase()) {
+      compareMessage.textContent = "Token addresses must be different.";
+      return;
+    }
+    if (!Number.isInteger(feeBps) || feeBps < 0 || feeBps >= 10000) {
+      compareMessage.textContent = "V2 fee must be an integer from 0 to 9999 basis points.";
+      return;
+    }
+    compareButton.disabled = true;
+    compareButton.textContent = "QUERYING DISCOVERED POOLS…";
+    compareMessage.textContent = "Requesting fresh V2 reserve estimate and read-only V3 QuoterV2 quotes.";
+    compareResults.hidden = true;
+    compareResults.replaceChildren();
+    try {
+      const response = await fetch("/api/compare", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        cache: "no-store",
+        body: JSON.stringify({ token_in: tokenIn, token_out: tokenOut, amount_in: amountIn, v2_fee_bps: feeBps })
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.error || payload.message || "Comparison request failed (HTTP " + response.status + ").");
+      const v2 = document.createElement("article");
+      v2.className = "venue-card";
+      const v2Title = document.createElement("h3");
+      v2Title.textContent = "UNISWAP V2 · RESERVE ESTIMATE";
+      v2.append(v2Title);
+      addResultRow(v2, "Estimated amount out", payload.v2.amount_out);
+      addResultRow(v2, "Pool", payload.v2.pool_address);
+      addResultRow(v2, "Reserve age", payload.v2.reserve_age_secs + "s");
+      addResultRow(v2, "Fee assumption", payload.v2.fee_bps_assumption + " bps");
+      compareResults.append(v2);
+
+      const v3 = document.createElement("article");
+      v3.className = "venue-card";
+      const v3Title = document.createElement("h3");
+      v3Title.textContent = "UNISWAP V3 · QUOTERV2";
+      v3.append(v3Title);
+      const quotes = Array.isArray(payload.v3_quotes) ? payload.v3_quotes : [];
+      if (!quotes.length) addResultRow(v3, "Available routes", "None", "No fresh V3 pool for this pair was discovered.");
+      quotes.forEach((quote, index) => {
+        const label = "Fee " + quote.fee_tier + " · " + quote.pool_address;
+        addResultRow(v3, label, quote.amount_out ?? "QUOTE FAILED", quote.error || (quote.gas_estimate ? "Estimated gas: " + quote.gas_estimate : ""));
+      });
+      compareResults.append(v3);
+
+      const successful = [
+        { name: "V2 estimate", amount: BigInt(payload.v2.amount_out) },
+        ...quotes.filter(q => q.amount_out && !q.error).map(q => ({ name: "V3 fee " + q.fee_tier, amount: BigInt(q.amount_out) }))
+      ];
+      successful.sort((a, b) => a.amount === b.amount ? 0 : (a.amount > b.amount ? -1 : 1));
+      const best = document.createElement("div");
+      best.className = "compare-best";
+      best.textContent = successful.length ? "Highest gross output: " + successful[0].name + " · " + successful[0].amount.toString() + " raw units. This is not a net-profit or execution recommendation." : "No successful quote available.";
+      compareResults.append(best);
+      compareResults.hidden = false;
+      compareMessage.textContent = "Comparison completed. Outputs are raw units of the same output token; no gas-normalized ranking is calculated.";
+    } catch (error) {
+      compareMessage.textContent = error.message || "Unable to complete comparison.";
+    } finally {
+      compareButton.disabled = false;
+      compareButton.textContent = "RUN READ-ONLY COMPARISON ↗";
+    }
+  });
+}
+
 async function refreshTelemetry() {
   try {
     const [statusResponse, transactionsResponse, poolsResponse, v3PoolsResponse] = await Promise.all([
