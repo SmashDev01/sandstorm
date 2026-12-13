@@ -65,3 +65,5 @@ contract SandstormMainnetForkTest {
         _assertProfitGuard(reason);
     }
 }
+
+// Mainnet fork integration coverage is enabled by the MAINNET_RPC_URL GitHub Actions secret.
