@@ -69,6 +69,71 @@ if (compareForm) {
   const compareMessage = document.getElementById("compare-message");
   const compareResults = document.getElementById("compare-results");
 
+  const pairPicker = document.getElementById("compare-pair");
+  const tokenInInput = document.getElementById("compare-token-in");
+  const tokenOutInput = document.getElementById("compare-token-out");
+
+  async function loadDiscoveredPairs() {
+    if (!pairPicker) return;
+    try {
+      const [v2Response, v3Response] = await Promise.all([
+        fetch("/api/pools", { cache: "no-store" }),
+        fetch("/api/pools/v3", { cache: "no-store" })
+      ]);
+      if (!v2Response.ok || !v3Response.ok) throw new Error("Pool discovery API unavailable");
+      const [v2Pools, v3Pools] = await Promise.all([v2Response.json(), v3Response.json()]);
+      const now = Math.floor(Date.now() / 1000);
+      const fresh = v2Pools.filter(pool => Number.isFinite(pool.observed_at_unix_secs) && now - pool.observed_at_unix_secs <= 120);
+      const byPair = new Map();
+      fresh.forEach(pool => {
+        const key = [pool.token_in.toLowerCase(), pool.token_out.toLowerCase()].sort().join(":");
+        const existing = byPair.get(key);
+        if (!existing || existing.observed_at_unix_secs < pool.observed_at_unix_secs) byPair.set(key, pool);
+      });
+      pairPicker.replaceChildren();
+      const placeholder = document.createElement("option");
+      placeholder.value = "";
+      placeholder.textContent = byPair.size ? "Choose a recently observed pair…" : "No fresh V2 pairs discovered";
+      pairPicker.append(placeholder);
+      [...byPair.values()].sort((a,b) => b.observed_at_unix_secs - a.observed_at_unix_secs).forEach(pool => {
+        const key = [pool.token_in.toLowerCase(), pool.token_out.toLowerCase()].sort().join(":");
+        const hasV3 = v3Pools.some(v3 =>
+          [v3.token0.toLowerCase(), v3.token1.toLowerCase()].sort().join(":") === key &&
+          now - v3.observed_at_unix_secs <= 120
+        );
+        const option = document.createElement("option");
+        option.value = JSON.stringify([pool.token_in, pool.token_out]);
+        option.textContent = pool.token_in.slice(0, 8) + "…" + pool.token_in.slice(-5) + " / " +
+          pool.token_out.slice(0, 8) + "…" + pool.token_out.slice(-5) +
+          (hasV3 ? " · V2 + V3 observed" : " · V2 only so far");
+        pairPicker.append(option);
+      });
+      if (!byPair.size) compareMessage.textContent = "No V2 pool observation is fresh enough for comparison yet. The observer is still collecting live swaps.";
+      else compareMessage.textContent = "Fresh V2 pairs loaded. Select one to fill the token addresses; V3 availability is checked for that exact pair.";
+    } catch (error) {
+      pairPicker.replaceChildren();
+      const option = document.createElement("option");
+      option.value = "";
+      option.textContent = "Could not load discovered pairs";
+      pairPicker.append(option);
+      compareMessage.textContent = error.message || "Could not load discovered pools.";
+    }
+  }
+
+  if (pairPicker) {
+    pairPicker.addEventListener("change", () => {
+      if (!pairPicker.value) return;
+      try {
+        const [tokenIn, tokenOut] = JSON.parse(pairPicker.value);
+        tokenInInput.value = tokenIn;
+        tokenOutInput.value = tokenOut;
+      } catch {
+        compareMessage.textContent = "Selected pool pair data was invalid.";
+      }
+    });
+    loadDiscoveredPairs();
+  }
+
   function addResultRow(container, label, value, detail = "") {
     const row = document.createElement("div");
     row.className = "compare-result-row";
