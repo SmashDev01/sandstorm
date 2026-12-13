@@ -1467,10 +1467,7 @@ where
     }
 }
 
-async fn rpc_gas_price<S>(
-    socket: &mut WebSocketStream<S>,
-    request_id: u64,
-) -> Result<u128, String>
+async fn rpc_gas_price<S>(socket: &mut WebSocketStream<S>, request_id: u64) -> Result<u128, String>
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
@@ -1480,10 +1477,14 @@ where
         "method": "eth_gasPrice",
         "params": []
     });
-    socket.send(Message::Text(request.to_string().into())).await
+    socket
+        .send(Message::Text(request.to_string().into()))
+        .await
         .map_err(|error| format!("gas-price request failed: {error}"))?;
     loop {
-        let message = socket.next().await
+        let message = socket
+            .next()
+            .await
             .ok_or_else(|| "RPC closed before gas-price response".to_owned())?
             .map_err(|error| format!("gas-price response failed: {error}"))?;
         match message {
@@ -1493,12 +1494,16 @@ where
                 if response.get("id").and_then(serde_json::Value::as_u64) != Some(request_id) {
                     continue;
                 }
-                let raw = response.get("result").and_then(serde_json::Value::as_str)
+                let raw = response
+                    .get("result")
+                    .and_then(serde_json::Value::as_str)
                     .ok_or_else(|| "eth_gasPrice returned no result".to_owned())?;
                 return u128::from_str_radix(raw.strip_prefix("0x").unwrap_or(raw), 16)
                     .map_err(|_| "eth_gasPrice exceeded supported range".to_owned());
             }
-            Message::Ping(payload) => socket.send(Message::Pong(payload)).await
+            Message::Ping(payload) => socket
+                .send(Message::Pong(payload))
+                .await
                 .map_err(|error| format!("gas-price pong failed: {error}"))?,
             Message::Close(_) => return Err("RPC closed during gas-price request".to_owned()),
             _ => {}
@@ -1664,12 +1669,12 @@ async fn simulate_cross_venue_arbitrage(
                 gross_profit: Some(signed_profit(returned, amount_in)),
                 profitable_before_gas: Some(returned > amount_in),
                 v3_gas_estimate: Some(gas_estimate.to_string()),
-                    estimated_gas_units: None,
-                    gas_cost_eth_wei: None,
-                    gas_cost_start_token: None,
-                    net_profit_start_token: None,
-                    profitable_after_gas: None,
-                    gas_conversion_error: None,
+                estimated_gas_units: None,
+                gas_cost_eth_wei: None,
+                gas_cost_start_token: None,
+                net_profit_start_token: None,
+                profitable_after_gas: None,
+                gas_conversion_error: None,
                 error: None,
             },
             Err(error) => CrossVenueCycle {
@@ -1681,12 +1686,12 @@ async fn simulate_cross_venue_arbitrage(
                 gross_profit: None,
                 profitable_before_gas: None,
                 v3_gas_estimate: None,
-                    estimated_gas_units: None,
-                    gas_cost_eth_wei: None,
-                    gas_cost_start_token: None,
-                    net_profit_start_token: None,
-                    profitable_after_gas: None,
-                    gas_conversion_error: None,
+                estimated_gas_units: None,
+                gas_cost_eth_wei: None,
+                gas_cost_start_token: None,
+                net_profit_start_token: None,
+                profitable_after_gas: None,
+                gas_conversion_error: None,
                 error: Some(error),
             },
         };
@@ -1719,12 +1724,12 @@ async fn simulate_cross_venue_arbitrage(
                         gross_profit: Some(signed_profit(returned, amount_in)),
                         profitable_before_gas: Some(returned > amount_in),
                         v3_gas_estimate: Some(gas_estimate.to_string()),
-                    estimated_gas_units: None,
-                    gas_cost_eth_wei: None,
-                    gas_cost_start_token: None,
-                    net_profit_start_token: None,
-                    profitable_after_gas: None,
-                    gas_conversion_error: None,
+                        estimated_gas_units: None,
+                        gas_cost_eth_wei: None,
+                        gas_cost_start_token: None,
+                        net_profit_start_token: None,
+                        profitable_after_gas: None,
+                        gas_conversion_error: None,
                         error: None,
                     }),
                     None => cycles.push(CrossVenueCycle {
@@ -1736,12 +1741,12 @@ async fn simulate_cross_venue_arbitrage(
                         gross_profit: None,
                         profitable_before_gas: None,
                         v3_gas_estimate: Some(gas_estimate.to_string()),
-                    estimated_gas_units: None,
-                    gas_cost_eth_wei: None,
-                    gas_cost_start_token: None,
-                    net_profit_start_token: None,
-                    profitable_after_gas: None,
-                    gas_conversion_error: None,
+                        estimated_gas_units: None,
+                        gas_cost_eth_wei: None,
+                        gas_cost_start_token: None,
+                        net_profit_start_token: None,
+                        profitable_after_gas: None,
+                        gas_conversion_error: None,
                         error: Some("V2 reverse quote failed or arithmetic overflowed".to_owned()),
                     }),
                 }
@@ -1755,12 +1760,12 @@ async fn simulate_cross_venue_arbitrage(
                 gross_profit: None,
                 profitable_before_gas: None,
                 v3_gas_estimate: None,
-                    estimated_gas_units: None,
-                    gas_cost_eth_wei: None,
-                    gas_cost_start_token: None,
-                    net_profit_start_token: None,
-                    profitable_after_gas: None,
-                    gas_conversion_error: None,
+                estimated_gas_units: None,
+                gas_cost_eth_wei: None,
+                gas_cost_start_token: None,
+                net_profit_start_token: None,
+                profitable_after_gas: None,
+                gas_conversion_error: None,
                 error: Some(error),
             }),
         }
@@ -1841,7 +1846,8 @@ async fn simulate_cross_venue_arbitrage(
             } else {
                 format!("-{}", gross_profit.unsigned_abs().saturating_add(cost))
             };
-            cycle.profitable_after_gas = Some(net.parse::<i128>().ok().is_some_and(|value| value > 0));
+            cycle.profitable_after_gas =
+                Some(net.parse::<i128>().ok().is_some_and(|value| value > 0));
             cycle.net_profit_start_token = Some(net);
         } else {
             cycle.gas_conversion_error =
