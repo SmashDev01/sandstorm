@@ -72,7 +72,7 @@ impl HistoryStore {
                 std::io::Error::new(std::io::ErrorKind::InvalidData, error)
             })?;
             file.write_all(&encoded)?;
-            file.write_all(b"\\n")?;
+            file.write_all(b"\n")?;
         }
         file.flush()?;
         Ok(events.len())
