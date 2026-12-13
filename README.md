@@ -10,7 +10,7 @@ Sandstorm is an experimental Ethereum MEV research project focused on transparen
 - Backrunning research that does not front-run or deliberately worsen a user's execution
 - Reproducible benchmarks and analytics
 
-The initial implementation is read-only. It does not load private keys, sign transactions, submit bundles, or broadcast transactions.
+The initial implementation is read-only. It does not load private keys, sign transactions, submit bundles, or broadcast transactions. Selector matches are classified as swap activity; they are not evidence of profitable arbitrage.
 
 ## Requirements
 
@@ -48,6 +48,7 @@ Railway automatically rebuilds and deploys when new commits are pushed to the co
 - `GET /api/transactions` — the latest unique pending transaction hashes observed.
 - `GET /api/opportunities` — pending transactions whose calldata matches known swap-router selectors. These are screening candidates only, not verified arbitrage opportunities or profit estimates.
 - `GET /api/pools` — recently discovered Uniswap V2 pair snapshots, including raw reserves, reserve block timestamp, fetch-observation time, and ERC-20 token decimals when the token contracts expose a valid `decimals()` response.
+- `GET /api/pools/v3` — recently discovered Uniswap V3 pool snapshots for fee tiers observed in pending swap calldata, including pool address, fee tier, liquidity, `sqrtPriceX96`, tick, token decimals when available, and observation time. These are pool-state observations, not executable quotes.
 - `POST /api/quote` — read-only constant-product AMM estimate using caller-supplied reserves. Send `amount_in`, `reserve_in`, and `reserve_out` as integer strings, plus `fee_bps` as an integer (for example, `30` for 0.30%).
 - `POST /api/quote/v3` — read-only Uniswap V3 QuoterV2 exact-input route simulation. Send `token_path` (2–10 token addresses), `fee_tiers` (one fee per hop), and `amount_in` as a raw integer string. The endpoint calls QuoterV2 using the configured WebSocket RPC and returns raw `amount_out` and `gas_estimate` values. The current endpoint accepts amounts up to `u128::MAX`.
 - `POST /api/quote/v3/exact-output` — read-only Uniswap V3 QuoterV2 exact-output simulation. Send `token_path` and `fee_tiers` in forward trade order, plus `amount_out` as a raw integer string. The API reverses the packed path as required and returns required raw `amount_in` plus `gas_estimate`.
