@@ -182,99 +182,111 @@ async fn discover_candidate_pools(
     Ok(())
 }
 
-/// Discovers only the V3 pool fee tier explicitly decoded from the swap path.
-/// Reads factory address, token metadata, liquidity and slot0 through eth_call.
+/// Discovers V3 pools across the common fee tiers for every adjacent token pair.
+/// Decoded swap fee tiers are included first; standard tiers fill out the cross-venue
+/// search. All reads use eth_call and no transaction is submitted.
 async fn discover_candidate_v3_pools(
     endpoint: &str,
     state: &AppState,
     transaction_hash: &str,
     token_path: &[String],
-    fee_tiers: &[u32],
+    decoded_fee_tiers: &[u32],
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    if token_path.len() < 2 || token_path.len() > 10 || fee_tiers.len() != token_path.len() - 1 {
+    if token_path.len() < 2 || token_path.len() > 10 {
         return Ok(());
+    }
+    let mut fee_tiers = decoded_fee_tiers.to_vec();
+    for fee_tier in [100_u32, 500, 3000, 10000] {
+        if !fee_tiers.contains(&fee_tier) {
+            fee_tiers.push(fee_tier);
+        }
     }
     let (mut socket, _) = connect_async(endpoint).await?;
     let mut request_id = 1_u64;
-    for (pair_tokens, fee_tier) in token_path.windows(2).zip(fee_tiers.iter()) {
+    for pair_tokens in token_path.windows(2) {
         let token_in = &pair_tokens[0];
         let token_out = &pair_tokens[1];
-        let calldata = encode_get_pool(token_in, token_out, *fee_tier)
-            .ok_or_else(|| std::io::Error::other("invalid V3 token path or fee tier"))?;
-        let result = eth_call(&mut socket, request_id, UNISWAP_V3_FACTORY, &calldata).await?;
-        request_id += 1;
-        let Some(pool_address) = decode_pool_address(&result).flatten() else {
-            continue;
-        };
-        let token0_result =
-            eth_call(&mut socket, request_id, &pool_address, &encode_token0()).await?;
-        request_id += 1;
-        let token1_result =
-            eth_call(&mut socket, request_id, &pool_address, &encode_token1()).await?;
-        request_id += 1;
-        let (Some(token0), Some(token1)) = (
-            decode_token_address(&token0_result),
-            decode_token_address(&token1_result),
-        ) else {
-            continue;
-        };
-        let matches_path = (token0.eq_ignore_ascii_case(token_in)
-            && token1.eq_ignore_ascii_case(token_out))
-            || (token0.eq_ignore_ascii_case(token_out) && token1.eq_ignore_ascii_case(token_in));
-        if !matches_path {
-            warn!(
-                transaction_hash,
-                pool_address, "V3 factory pool token metadata did not match swap path; skipping"
-            );
-            continue;
+        for fee_tier in &fee_tiers {
+            let calldata = encode_get_pool(token_in, token_out, *fee_tier)
+                .ok_or_else(|| std::io::Error::other("invalid V3 token path or fee tier"))?;
+            let result =
+                eth_call(&mut socket, request_id, UNISWAP_V3_FACTORY, &calldata).await?;
+            request_id += 1;
+            let Some(pool_address) = decode_pool_address(&result).flatten() else {
+                continue;
+            };
+            let token0_result =
+                eth_call(&mut socket, request_id, &pool_address, &encode_token0()).await?;
+            request_id += 1;
+            let token1_result =
+                eth_call(&mut socket, request_id, &pool_address, &encode_token1()).await?;
+            request_id += 1;
+            let (Some(token0), Some(token1)) = (
+                decode_token_address(&token0_result),
+                decode_token_address(&token1_result),
+            ) else {
+                continue;
+            };
+            let matches_path = (token0.eq_ignore_ascii_case(token_in)
+                && token1.eq_ignore_ascii_case(token_out))
+                || (token0.eq_ignore_ascii_case(token_out)
+                    && token1.eq_ignore_ascii_case(token_in));
+            if !matches_path {
+                warn!(
+                    transaction_hash,
+                    pool_address, "V3 factory pool token metadata did not match swap path; skipping"
+                );
+                continue;
+            }
+            let token0_decimals = eth_call(&mut socket, request_id, &token0, &encode_decimals())
+                .await
+                .ok()
+                .and_then(|value| decode_decimals(&value));
+            request_id += 1;
+            let token1_decimals = eth_call(&mut socket, request_id, &token1, &encode_decimals())
+                .await
+                .ok()
+                .and_then(|value| decode_decimals(&value));
+            request_id += 1;
+            let liquidity_result =
+                eth_call(&mut socket, request_id, &pool_address, &encode_liquidity()).await?;
+            request_id += 1;
+            let slot0_result =
+                eth_call(&mut socket, request_id, &pool_address, &encode_slot0()).await?;
+            request_id += 1;
+            let (Some(liquidity), Some((sqrt_price_x96, tick))) = (
+                decode_liquidity(&liquidity_result),
+                decode_slot0(&slot0_result),
+            ) else {
+                continue;
+            };
+            record_v3_pool(
+                state,
+                V3PoolSnapshot {
+                    transaction_hash: transaction_hash.to_owned(),
+                    token_in: token_in.clone(),
+                    token_out: token_out.clone(),
+                    pool_address,
+                    token0,
+                    token1,
+                    token0_decimals,
+                    token1_decimals,
+                    fee_tier: *fee_tier,
+                    sqrt_price_x96,
+                    tick,
+                    liquidity,
+                    observed_at_unix_secs: std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .unwrap_or_default()
+                        .as_secs(),
+                },
+            )
+            .await;
         }
-        let token0_decimals = eth_call(&mut socket, request_id, &token0, &encode_decimals())
-            .await
-            .ok()
-            .and_then(|value| decode_decimals(&value));
-        request_id += 1;
-        let token1_decimals = eth_call(&mut socket, request_id, &token1, &encode_decimals())
-            .await
-            .ok()
-            .and_then(|value| decode_decimals(&value));
-        request_id += 1;
-        let liquidity_result =
-            eth_call(&mut socket, request_id, &pool_address, &encode_liquidity()).await?;
-        request_id += 1;
-        let slot0_result =
-            eth_call(&mut socket, request_id, &pool_address, &encode_slot0()).await?;
-        request_id += 1;
-        let (Some(liquidity), Some((sqrt_price_x96, tick))) = (
-            decode_liquidity(&liquidity_result),
-            decode_slot0(&slot0_result),
-        ) else {
-            continue;
-        };
-        record_v3_pool(
-            state,
-            V3PoolSnapshot {
-                transaction_hash: transaction_hash.to_owned(),
-                token_in: token_in.clone(),
-                token_out: token_out.clone(),
-                pool_address,
-                token0,
-                token1,
-                token0_decimals,
-                token1_decimals,
-                fee_tier: *fee_tier,
-                sqrt_price_x96,
-                tick,
-                liquidity,
-                observed_at_unix_secs: std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap_or_default()
-                    .as_secs(),
-            },
-        )
-        .await;
     }
     Ok(())
 }
+
 async fn eth_call<S>(
     socket: &mut WebSocketStream<S>,
     id: u64,
@@ -379,13 +391,34 @@ async fn observe_pending_transactions(
                                             let protocol = candidate.protocol_hint.clone();
                                             tokio::spawn(async move {
                                                 let Ok(_permit) = slots.acquire_owned().await else { return; };
-                                                let result = if protocol == "v2-compatible-router" {
-                                                    discover_candidate_pools(&endpoint, &state, &transaction_hash, &path).await
-                                                } else {
-                                                    discover_candidate_v3_pools(&endpoint, &state, &transaction_hash, &path, &fee_tiers).await
-                                                };
-                                                if let Err(err) = result {
-                                                    warn!(transaction_hash = %transaction_hash, error = %err, "read-only pool lookup failed");
+                                                let v2_result = discover_candidate_pools(
+                                                    &endpoint,
+                                                    &state,
+                                                    &transaction_hash,
+                                                    &path,
+                                                )
+                                                .await;
+                                                if let Err(err) = v2_result {
+                                                    warn!(
+                                                        transaction_hash = %transaction_hash,
+                                                        error = %err,
+                                                        "cross-protocol V2 pool lookup failed"
+                                                    );
+                                                }
+                                                let v3_result = discover_candidate_v3_pools(
+                                                    &endpoint,
+                                                    &state,
+                                                    &transaction_hash,
+                                                    &path,
+                                                    &fee_tiers,
+                                                )
+                                                .await;
+                                                if let Err(err) = v3_result {
+                                                    warn!(
+                                                        transaction_hash = %transaction_hash,
+                                                        error = %err,
+                                                        "cross-protocol V3 pool lookup failed"
+                                                    );
                                                 }
                                             });
                                         }
