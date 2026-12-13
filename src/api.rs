@@ -89,7 +89,7 @@ impl HistoryStore {
         for event in events {
             let key = serde_json::to_string(event)
                 .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
-            if !seen.insert(key) {
+            if !seen.insert(key.clone()) {
                 skipped_duplicates += 1;
                 continue;
             }
