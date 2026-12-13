@@ -132,17 +132,25 @@ async fn discover_candidate_pools(
                 }
             };
             request_id += 1;
-            let Some(pair_address) = decode_pair_address(&result).flatten() else {
-                record_v2_venue_lookup(state, venue, factory_address, "no_pair", None).await;
-                tracing::debug!(
-                    transaction_hash,
-                    venue,
-                    factory_address,
-                    token_in,
-                    token_out,
-                    "no V2 factory pair exists for observed swap hop"
-                );
-                continue;
+            let pair_address = match decode_pair_address(&result) {
+                Some(Some(address)) => address,
+                Some(None) => {
+                    record_v2_venue_lookup(state, venue, factory_address, "no_pair", None).await;
+                    tracing::debug!(
+                        transaction_hash,
+                        venue,
+                        factory_address,
+                        token_in,
+                        token_out,
+                        "no V2 factory pair exists for observed swap hop"
+                    );
+                    continue;
+                }
+                None => {
+                    record_v2_venue_lookup(state, venue, factory_address, "invalid_response", None).await;
+                    warn!(transaction_hash, venue, factory_address, "V2 factory returned an invalid pair address response");
+                    continue;
+                }
             };
             let token0_call =
                 eth_call(&mut socket, request_id, &pair_address, &encode_token0()).await?;
