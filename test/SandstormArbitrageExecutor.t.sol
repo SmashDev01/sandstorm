@@ -127,6 +127,8 @@ contract SandstormArbitrageExecutorTest {
         require(finalOut == 1_100, "final output");
         require(profit == 100, "profit");
         require(tokenA.balanceOf(address(executor)) == 1_100, "ending balance");
+        require(tokenA.allowance(address(executor), address(v2)) == 0, "first allowance");
+        require(tokenB.allowance(address(executor), address(v3)) == 0, "second allowance");
     }
 
     function testProfitableV3ThenV2Route() external {
@@ -146,6 +148,8 @@ contract SandstormArbitrageExecutorTest {
         require(finalOut == 1_100, "final output");
         require(profit == 100, "profit");
         require(tokenA.balanceOf(address(executor)) == 1_100, "ending balance");
+        require(tokenA.allowance(address(executor), address(v3)) == 0, "first allowance");
+        require(tokenB.allowance(address(executor), address(v2)) == 0, "second allowance");
     }
 
     function testRouteRevertsWhenMinimumProfitIsNotMet() external {
