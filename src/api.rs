@@ -2,7 +2,7 @@ use crate::{
     backtest::{run_backtest, BacktestRequest, BacktestResult},
     opportunity::OpportunityCandidate,
     pool::eth_call_request,
-    pool::PoolSnapshot,
+    pool::{PoolSnapshot, V2_VENUES},
     quote::constant_product_amount_out,
     v3_pool::{
         decode_quote_exact_input, decode_quote_exact_output, encode_quote_exact_input,
@@ -94,6 +94,19 @@ pub struct DashboardSnapshot {
     pub opportunity_candidates: Vec<OpportunityCandidate>,
     pub pools: Vec<PoolSnapshot>,
     pub v3_pools: Vec<V3PoolSnapshot>,
+    pub v2_venue_metrics: Vec<V2VenueMetrics>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct V2VenueMetrics {
+    pub venue: String,
+    pub factory_address: String,
+    pub lookup_attempts: u64,
+    pub pair_not_found: u64,
+    pub pairs_verified: u64,
+    pub rpc_errors: u64,
+    pub last_lookup_unix_secs: Option<u64>,
+    pub last_pair_address: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -1826,6 +1839,49 @@ pub async fn record_transaction(
     }
 }
 
+pub async fn record_v2_venue_lookup(
+    state: &AppState,
+    venue: &str,
+    factory_address: &str,
+    outcome: &str,
+    pair_address: Option<&str>,
+) {
+    let mut snapshot = state.dashboard.write().await;
+    let metrics = if let Some(metrics) = snapshot.v2_venue_metrics.iter_mut().find(|item| {
+        item.factory_address.eq_ignore_ascii_case(factory_address)
+    }) {
+        metrics
+    } else {
+        snapshot.v2_venue_metrics.push(V2VenueMetrics {
+            venue: venue.to_owned(),
+            factory_address: factory_address.to_owned(),
+            lookup_attempts: 0,
+            pair_not_found: 0,
+            pairs_verified: 0,
+            rpc_errors: 0,
+            last_lookup_unix_secs: None,
+            last_pair_address: None,
+        });
+        snapshot.v2_venue_metrics.last_mut().expect("venue metric inserted")
+    };
+    match outcome {
+        "attempt" => metrics.lookup_attempts += 1,
+        "no_pair" => metrics.pair_not_found += 1,
+        "pair_verified" => {
+            metrics.pairs_verified += 1;
+            metrics.last_pair_address = pair_address.map(str::to_owned);
+        }
+        "rpc_error" => metrics.rpc_errors += 1,
+        _ => {}
+    }
+    metrics.last_lookup_unix_secs = Some(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs(),
+    );
+}
+
 pub async fn record_pool(state: &AppState, pool: PoolSnapshot) {
     if let Some(store) = &state.history {
         if let Ok(store) = store.lock() {
@@ -2485,6 +2541,7 @@ mod tests {
         assert_eq!(snapshot.total_notifications, 0);
         assert_eq!(snapshot.unique_transactions, 0);
         assert!(snapshot.latest_transactions.is_empty());
+        assert!(snapshot.v2_venue_metrics.is_empty());
     }
 
     #[tokio::test]
