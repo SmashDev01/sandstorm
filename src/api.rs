@@ -66,11 +66,13 @@ impl HistoryStore {
     }
 
     fn append_imported(&self, events: &[serde_json::Value]) -> Result<usize, std::io::Error> {
-        let mut file = OpenOptions::new().create(true).append(true).open(&self.path)?;
+        let mut file = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&self.path)?;
         for event in events {
-            let encoded = serde_json::to_vec(event).map_err(|error| {
-                std::io::Error::new(std::io::ErrorKind::InvalidData, error)
-            })?;
+            let encoded = serde_json::to_vec(event)
+                .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
             file.write_all(&encoded)?;
             file.write_all(b"\n")?;
         }
@@ -298,28 +300,55 @@ async fn import_history(
     Json(payload): Json<serde_json::Value>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
     let Some(store) = state.history else {
-        return Err((StatusCode::SERVICE_UNAVAILABLE, "History storage is not configured.".to_owned()));
+        return Err((
+            StatusCode::SERVICE_UNAVAILABLE,
+            "History storage is not configured.".to_owned(),
+        ));
     };
-    let events = payload.get("events").and_then(serde_json::Value::as_array)
-        .ok_or((StatusCode::BAD_REQUEST, "Import payload must contain an events array.".to_owned()))?;
+    let events = payload
+        .get("events")
+        .and_then(serde_json::Value::as_array)
+        .ok_or((
+            StatusCode::BAD_REQUEST,
+            "Import payload must contain an events array.".to_owned(),
+        ))?;
     if events.is_empty() || events.len() > 5_000 {
-        return Err((StatusCode::BAD_REQUEST, "Import must contain between 1 and 5000 events.".to_owned()));
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "Import must contain between 1 and 5000 events.".to_owned(),
+        ));
     }
     for (index, event) in events.iter().enumerate() {
-        let valid = event.get("event_type").and_then(serde_json::Value::as_str)
+        let valid = event
+            .get("event_type")
+            .and_then(serde_json::Value::as_str)
             .is_some_and(|value| !value.trim().is_empty() && value.len() <= 80)
-            && event.get("recorded_at_unix_secs").and_then(serde_json::Value::as_u64).is_some()
+            && event
+                .get("recorded_at_unix_secs")
+                .and_then(serde_json::Value::as_u64)
+                .is_some()
             && event.get("data").is_some();
-        let size_ok = serde_json::to_vec(event).map(|bytes| bytes.len() <= 65_536).unwrap_or(false);
+        let size_ok = serde_json::to_vec(event)
+            .map(|bytes| bytes.len() <= 65_536)
+            .unwrap_or(false);
         if !valid || !size_ok {
-            return Err((StatusCode::BAD_REQUEST, format!("Event {index} has an invalid shape or exceeds 64 KiB.")));
+            return Err((
+                StatusCode::BAD_REQUEST,
+                format!("Event {index} has an invalid shape or exceeds 64 KiB."),
+            ));
         }
     }
     let guard = store.lock().map_err(|_| {
-        (StatusCode::INTERNAL_SERVER_ERROR, "History storage lock unavailable".to_owned())
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "History storage lock unavailable".to_owned(),
+        )
     })?;
     let imported = guard.append_imported(events).map_err(|error| {
-        (StatusCode::INTERNAL_SERVER_ERROR, format!("Could not import history: {error}"))
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("Could not import history: {error}"),
+        )
     })?;
     Ok(Json(serde_json::json!({
         "imported": imported,
@@ -2184,7 +2213,10 @@ mod tests {
         let path = std::env::temp_dir().join(format!(
             "sandstorm-history-import-{}-{}.jsonl",
             std::process::id(),
-            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos()
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
         ));
         let store = HistoryStore::new(path.clone()).unwrap();
         let state = AppState {
@@ -2204,9 +2236,15 @@ mod tests {
         let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(value["imported"], 1);
 
-        let response = app(state).oneshot(
-            Request::builder().uri("/api/history").body(Body::empty()).unwrap()
-        ).await.unwrap();
+        let response = app(state)
+            .oneshot(
+                Request::builder()
+                    .uri("/api/history")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
         assert_eq!(response.status(), StatusCode::OK);
         let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
         let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
@@ -2236,9 +2274,15 @@ mod tests {
                 .unwrap(),
         ).await.unwrap();
         assert_eq!(response.status(), StatusCode::BAD_REQUEST);
-        let response = app(state).oneshot(
-            Request::builder().uri("/api/history").body(Body::empty()).unwrap()
-        ).await.unwrap();
+        let response = app(state)
+            .oneshot(
+                Request::builder()
+                    .uri("/api/history")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
         let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
         let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(value["count"], 0);
