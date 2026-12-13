@@ -133,17 +133,35 @@ fn decode_v2_swap(
 
 fn address_string(bytes: &[u8], index: usize) -> Option<String> {
     let value = word(bytes, index)?;
-    if value[..12].iter().any(|byte| *byte != 0) { return None; }
-    Some(format!("0x{}", value[12..].iter().map(|byte| format!("{byte:02x}")).collect::<String>()))
+    if value[..12].iter().any(|byte| *byte != 0) {
+        return None;
+    }
+    Some(format!(
+        "0x{}",
+        value[12..]
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>()
+    ))
 }
 
 fn decode_v3_packed_path(path: &[u8]) -> Option<Vec<String>> {
-    if path.len() < 43 || (path.len() - 20) % 23 != 0 { return None; }
+    if path.len() < 43 || (path.len() - 20) % 23 != 0 {
+        return None;
+    }
     let mut tokens = Vec::with_capacity((path.len() - 20) / 23 + 1);
     let mut offset = 0;
     loop {
-        tokens.push(format!("0x{}", path.get(offset..offset.checked_add(20)?)?.iter().map(|byte| format!("{byte:02x}")).collect::<String>()));
-        if offset + 20 == path.len() { break; }
+        tokens.push(format!(
+            "0x{}",
+            path.get(offset..offset.checked_add(20)?)?
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<String>()
+        ));
+        if offset + 20 == path.len() {
+            break;
+        }
         offset = offset.checked_add(23)?;
     }
     (2..=10).contains(&tokens.len()).then_some(tokens)
@@ -151,13 +169,19 @@ fn decode_v3_packed_path(path: &[u8]) -> Option<Vec<String>> {
 
 fn decode_v3_dynamic_path(args: &[u8], exact_output: bool) -> Option<DecodedSwap> {
     let tuple_start = word_usize(args, 0)?;
-    if tuple_start % 32 != 0 { return None; }
+    if tuple_start % 32 != 0 {
+        return None;
+    }
     let tuple = args.get(tuple_start..)?;
     let path_offset = word_usize(tuple, 0)?;
-    if path_offset % 32 != 0 { return None; }
+    if path_offset % 32 != 0 {
+        return None;
+    }
     let length_start = path_offset;
     let length_word = tuple.get(length_start..length_start.checked_add(32)?)?;
-    if length_word[..24].iter().any(|byte| *byte != 0) { return None; }
+    if length_word[..24].iter().any(|byte| *byte != 0) {
+        return None;
+    }
     let mut tail = [0_u8; 8];
     tail.copy_from_slice(&length_word[24..]);
     let path_len = usize::try_from(u64::from_be_bytes(tail)).ok()?;
@@ -165,12 +189,26 @@ fn decode_v3_dynamic_path(args: &[u8], exact_output: bool) -> Option<DecodedSwap
     let path_end = path_start.checked_add(path_len)?;
     let token_path = decode_v3_packed_path(tuple.get(path_start..path_end)?)?;
     Some(DecodedSwap {
-        method: if exact_output { "exactOutput" } else { "exactInput" }.to_owned(),
+        method: if exact_output {
+            "exactOutput"
+        } else {
+            "exactInput"
+        }
+        .to_owned(),
         amount_specified: uint_string(tuple, 3)?,
         amount_limit: Some(uint_string(tuple, 4)?),
-        amount_semantics: if exact_output { "exact_output" } else { "exact_input" }.to_owned(),
+        amount_semantics: if exact_output {
+            "exact_output"
+        } else {
+            "exact_input"
+        }
+        .to_owned(),
         transaction_value: None,
-        token_path: if exact_output { token_path.into_iter().rev().collect() } else { token_path },
+        token_path: if exact_output {
+            token_path.into_iter().rev().collect()
+        } else {
+            token_path
+        },
     })
 }
 
@@ -183,10 +221,20 @@ fn decode_v3_single(input: &str, selector: &str) -> Option<DecodedSwap> {
     let token_out = address_string(args, 1)?;
     let amount_index = if legacy { 5 } else { 4 };
     Some(DecodedSwap {
-        method: if exact_output { "exactOutputSingle" } else { "exactInputSingle" }.to_owned(),
+        method: if exact_output {
+            "exactOutputSingle"
+        } else {
+            "exactInputSingle"
+        }
+        .to_owned(),
         amount_specified: uint_string(args, amount_index)?,
         amount_limit: Some(uint_string(args, amount_index + 1)?),
-        amount_semantics: if exact_output { "exact_output" } else { "exact_input" }.to_owned(),
+        amount_semantics: if exact_output {
+            "exact_output"
+        } else {
+            "exact_input"
+        }
+        .to_owned(),
         transaction_value: None,
         token_path: vec![token_in, token_out],
     })
@@ -194,7 +242,9 @@ fn decode_v3_single(input: &str, selector: &str) -> Option<DecodedSwap> {
 
 fn decode_v3_swap(input: &str, selector: &str) -> Option<DecodedSwap> {
     match selector {
-        "0x04e45aaf" | "0x414bf389" | "0x5023b4df" | "0xdb3e2198" => decode_v3_single(input, selector),
+        "0x04e45aaf" | "0x414bf389" | "0x5023b4df" | "0xdb3e2198" => {
+            decode_v3_single(input, selector)
+        }
         "0xb858183f" | "0x09b81346" => {
             let calldata = hex_bytes(input)?;
             decode_v3_dynamic_path(calldata.get(4..)?, selector == "0x09b81346")
@@ -317,32 +367,48 @@ mod tests {
         assert_eq!(decoded.amount_semantics, "exact_input");
     }
 
-
     #[test]
     fn decodes_v3_exact_input_single_router02() {
         let args = format!(
             "{}{}{}{}{}{}{}",
-            address(1), address(2), word(3000), word(9), word(100), word(90), word(0)
+            address(1),
+            address(2),
+            word(3000),
+            word(9),
+            word(100),
+            word(90),
+            word(0)
         );
         let candidate = candidate_from_transaction(
             &format!("0x{}", "b".repeat(64)),
             &format!("0x04e45aaf{args}"),
             None,
-        ).unwrap();
+        )
+        .unwrap();
         let decoded = candidate.decoded_swap.unwrap();
         assert_eq!(decoded.method, "exactInputSingle");
         assert_eq!(decoded.amount_specified, "0x64");
         assert_eq!(decoded.amount_limit.as_deref(), Some("0x5a"));
-        assert_eq!(decoded.token_path, vec![
-            "0x0000000000000000000000000000000000000001",
-            "0x0000000000000000000000000000000000000002"
-        ]);
+        assert_eq!(
+            decoded.token_path,
+            vec![
+                "0x0000000000000000000000000000000000000001",
+                "0x0000000000000000000000000000000000000002"
+            ]
+        );
     }
 
     #[test]
     fn decodes_v3_exact_input_packed_multi_hop_path() {
         let packed_path = format!("{:040x}{:06x}{:040x}", 1, 3000, 2);
-        let mut tuple = format!("{}{}{}{}{}", word(160), word(9), word(0), word(100), word(90));
+        let mut tuple = format!(
+            "{}{}{}{}{}",
+            word(160),
+            word(9),
+            word(0),
+            word(100),
+            word(90)
+        );
         tuple.push_str(&word(packed_path.len() as u64 / 2));
         tuple.push_str(&packed_path);
         if packed_path.len() % 64 != 0 {
