@@ -1631,10 +1631,10 @@ mod tests {
 
         assert_eq!(response.status(), StatusCode::OK);
         let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
-        let result: BacktestResult = serde_json::from_slice(&body).unwrap();
-        assert_eq!(result.sample_count, 1);
-        assert_eq!(result.total_net_pnl, "3");
-        assert_eq!(result.profitable_samples, 1);
+        let result: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(result["sample_count"], 1);
+        assert_eq!(result["total_net_pnl"], "3");
+        assert_eq!(result["profitable_samples"], 1);
     }
 
     #[tokio::test]
