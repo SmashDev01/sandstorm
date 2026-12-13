@@ -2044,6 +2044,47 @@ mod tests {
     };
     use tower::ServiceExt;
 
+    #[tokio::test]
+    async fn v2_round_trip_simulation_http_route_returns_cost_adjusted_estimate() {
+        let response = app(test_state())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/arbitrage/simulate-v2")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        r#"{"amount_in":"1000","first_reserve_in":"100000","first_reserve_out":"220000","second_reserve_in":"200000","second_reserve_out":"110000","first_fee_bps":30,"second_fee_bps":30,"gas_cost_start_token":"250","safety_margin_bps":1000,"first_snapshot_age_secs":2,"second_snapshot_age_secs":3,"max_snapshot_age_secs":30}"#,
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(value["profitable_after_costs"], false);
+        assert_eq!(value["execution"], "simulation_only_no_signing_or_submission");
+        assert_eq!(value["gas_cost_start_token"], "250");
+    }
+
+    #[tokio::test]
+    async fn v2_round_trip_simulation_rejects_invalid_amounts() {
+        let response = app(test_state())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/arbitrage/simulate-v2")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        r#"{"amount_in":"bad","first_reserve_in":"1000","first_reserve_out":"2000","second_reserve_in":"2000","second_reserve_out":"1000","first_fee_bps":30,"second_fee_bps":30,"gas_cost_start_token":"0","first_snapshot_age_secs":1,"second_snapshot_age_secs":1}"#,
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    }
+
     fn test_state() -> AppState {
         AppState {
             dashboard: Arc::new(RwLock::new(DashboardSnapshot::default())),
