@@ -636,31 +636,39 @@ async function refreshTelemetry() {
     const decodedCount = opportunities.filter(item => item && item.decoded_swap && Array.isArray(item.decoded_swap.token_path)).length;
     if (candidateDetail) candidateDetail.textContent = decodedCount + " decoded · screening only";
     if (edgeValue) edgeValue.innerHTML = "— <small>ETH</small>";
-    if (edgeDetail) edgeDetail.textContent = "No verified route + gas quote yet";
+    if (edgeDetail) edgeDetail.textContent = "NOT CALCULATED · evaluator not connected";
     const opportunityFeed = document.getElementById("opportunity-feed");
     if (opportunityFeed) {
       opportunityFeed.replaceChildren();
       if (!opportunities.length) {
         opportunityFeed.innerHTML = '<div class="empty-state"><div class="empty-symbol">⌘</div><strong>No swap candidates screened yet</strong><span>Decoded supported router transactions will appear here.</span></div>';
       } else {
-        for (const candidate of opportunities.slice(0, 12)) {
+        opportunities.slice(0, 12).forEach((candidate, index) => {
           const item = document.createElement("article");
-          item.className = "venue-card";
+          item.className = "venue-card opportunity-card";
           const heading = document.createElement("h3");
-          heading.textContent = (candidate.protocol_hint || "unknown protocol").toUpperCase() + " · " + (candidate.classification || "screened");
+          heading.textContent = String(index + 1).padStart(2, "0") + " · " + (candidate.protocol_hint || "unknown protocol").toUpperCase() + " · " + (candidate.classification || "screened");
+          const hashLabel = document.createElement("small");
+          hashLabel.className = "candidate-field-label";
+          hashLabel.textContent = "TRANSACTION HASH";
           const hash = document.createElement("p");
           hash.className = "hash-cell";
           hash.textContent = candidate.hash || "Transaction hash unavailable";
+          const routeLabel = document.createElement("small");
+          routeLabel.className = "candidate-field-label";
+          routeLabel.textContent = "DECODED TOKEN ROUTE";
           const route = document.createElement("p");
+          route.className = "candidate-route";
           const decoded = candidate.decoded_swap;
           route.textContent = decoded && Array.isArray(decoded.token_path)
             ? decoded.token_path.map(address => String(address).slice(0, 8) + "…" + String(address).slice(-5)).join(" → ")
             : "Selector matched; calldata could not be fully decoded.";
           const status = document.createElement("small");
-          status.textContent = "SCREENED · NOT A PROFITABLE OPPORTUNITY · NO FRONT-RUNNING";
-          item.append(heading, hash, route, status);
+          status.className = "candidate-screening-status";
+          status.textContent = "SCREENED ONLY · NOT PROFIT SCORED · NO FRONT-RUNNING";
+          item.append(heading, hashLabel, hash, routeLabel, route, status);
           opportunityFeed.append(item);
-        }
+        });
       }
     }
     document.getElementById("unique-count").textContent = Number(status.unique_transactions).toLocaleString();
