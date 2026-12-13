@@ -1,7 +1,7 @@
 use crate::{
     backtest::{run_backtest, BacktestRequest, BacktestResult},
     opportunity::OpportunityCandidate,
-    pool::{decode_decimals, decode_get_pair, decode_pair_address, decode_reserves, decode_token_address, encode_decimals, encode_get_pair, encode_get_reserves, encode_token0, encode_token1, eth_call_request, PoolSnapshot, V2_VENUES},
+    pool::{decode_decimals, decode_pair_address, decode_reserves, decode_token_address, encode_decimals, encode_get_pair, encode_get_reserves, encode_token0, encode_token1, eth_call_request, PoolSnapshot, V2_VENUES},
     quote::constant_product_amount_out,
     simulator::{estimate_v2_round_trip, V2RoundTripInput},
     v3_pool::{
