@@ -207,7 +207,14 @@ async fn discover_candidate_pools(
             else {
                 continue;
             };
-            record_v2_venue_lookup(state, venue, factory_address, "pair_verified", Some(&pair_address)).await;
+            record_v2_venue_lookup(
+                state,
+                venue,
+                factory_address,
+                "pair_verified",
+                Some(&pair_address),
+            )
+            .await;
             tracing::info!(
                 transaction_hash,
                 venue,
