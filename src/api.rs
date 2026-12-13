@@ -452,7 +452,7 @@ mod tests {
         let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
         let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(value["amount_out"], "1813");
-        assert_eq!(value["reserve_timestamp"], timestamp);
+        assert_eq!(value["reserve_timestamp"], 42);
         assert_eq!(value["token_in_decimals"], 18);
         assert_eq!(value["token_out_decimals"], 6);
         assert_eq!(value["amount_in_formatted"], "0.000000000000001");
