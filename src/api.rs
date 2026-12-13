@@ -209,15 +209,21 @@ struct V2RoundTripRequest {
     max_snapshot_age_secs: u64,
 }
 
-fn default_simulation_max_age() -> u64 { 30 }
+fn default_simulation_max_age() -> u64 {
+    30
+}
 
 async fn simulate_v2_round_trip(
     Json(request): Json<V2RoundTripRequest>,
 ) -> Result<Json<crate::simulator::V2RoundTripEstimate>, (StatusCode, String)> {
-    let parse = |value: &str, field: &str| value.parse::<u128>().map_err(|_| (
-        StatusCode::BAD_REQUEST,
-        format!("{field} must be a non-negative integer string"),
-    ));
+    let parse = |value: &str, field: &str| {
+        value.parse::<u128>().map_err(|_| {
+            (
+                StatusCode::BAD_REQUEST,
+                format!("{field} must be a non-negative integer string"),
+            )
+        })
+    };
     let input = V2RoundTripInput {
         amount_in: parse(&request.amount_in, "amount_in")?,
         first_reserve_in: parse(&request.first_reserve_in, "first_reserve_in")?,
@@ -2063,7 +2069,10 @@ mod tests {
         let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
         let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(value["profitable_after_costs"], false);
-        assert_eq!(value["execution"], "simulation_only_no_signing_or_submission");
+        assert_eq!(
+            value["execution"],
+            "simulation_only_no_signing_or_submission"
+        );
         assert_eq!(value["gas_cost_start_token"], "250");
     }
 
