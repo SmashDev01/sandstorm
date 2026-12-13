@@ -117,6 +117,8 @@ async fn quote(
     }))
 }
 
+const MAX_POOL_RESERVE_AGE_SECS: u64 = 120;
+
 async fn quote_from_pool(
     State(state): State<AppState>,
     Json(request): Json<PoolQuoteRequest>,
@@ -141,6 +143,18 @@ async fn quote_from_pool(
             StatusCode::NOT_FOUND,
             "No discovered Uniswap V2 pool for this token pair".to_owned(),
         ))?;
+
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    let reserve_age = now.saturating_sub(u64::from(pool.reserve_timestamp));
+    if reserve_age > MAX_POOL_RESERVE_AGE_SECS {
+        return Err((
+            StatusCode::CONFLICT,
+            format!("Stored pool reserves are stale ({reserve_age}s old); wait for a fresh pool update"),
+        ));
+    }
 
     let reserve0 = pool.reserve0.parse::<u128>().map_err(|_| {
         (
@@ -345,6 +359,10 @@ mod tests {
     #[tokio::test]
     async fn pool_quote_uses_latest_discovered_reserves_and_token_direction() {
         let state = test_state();
+        let timestamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs() as u32;
         record_pool(
             &state,
             PoolSnapshot {
@@ -355,7 +373,7 @@ mod tests {
                 token0: format!("0x{:040x}", 1),
                 reserve0: "10000".to_owned(),
                 reserve1: "20000".to_owned(),
-                reserve_timestamp: 42,
+                reserve_timestamp: timestamp,
             },
         )
         .await;
@@ -378,7 +396,7 @@ mod tests {
         let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
         let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(value["amount_out"], "1813");
-        assert_eq!(value["reserve_timestamp"], 42);
+        assert_eq!(value["reserve_timestamp"], timestamp);
         assert_eq!(value["model"], "constant_product_v2_live_reserves_estimate");
     }
 
