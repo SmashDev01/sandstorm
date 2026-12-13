@@ -1,3 +1,63 @@
+let lastOpportunityEvaluationAt = 0;
+let cachedOpportunityEvaluations = [];
+
+function parseRawAmount(value) {
+  try {
+    const amount = BigInt(value);
+    return amount > 0n && amount <= ((1n << 128n) - 1n) ? amount.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
+function formatTokenUnits(raw, decimals) {
+  try {
+    const value = BigInt(raw);
+    const negative = value < 0n;
+    const absolute = negative ? -value : value;
+    const scale = 10n ** BigInt(Math.max(0, Math.min(36, Number(decimals) || 0)));
+    const whole = absolute / scale;
+    const fraction = (absolute % scale).toString().padStart(Number(decimals) || 0, "0").slice(0, 6).replace(/0+$/, "");
+    return (negative ? "-" : "") + whole.toLocaleString() + (fraction ? "." + fraction : "");
+  } catch {
+    return raw;
+  }
+}
+
+async function evaluateOpportunityCandidates(candidates) {
+  if (Date.now() - lastOpportunityEvaluationAt < 15000) return cachedOpportunityEvaluations;
+  lastOpportunityEvaluationAt = Date.now();
+  const eligible = candidates.filter(candidate => {
+    const decoded = candidate && candidate.decoded_swap;
+    return decoded && decoded.amount_semantics === "exact_input"
+      && Array.isArray(decoded.token_path) && decoded.token_path.length === 2
+      && parseRawAmount(decoded.amount_specified);
+  }).slice(0, 2);
+  const results = await Promise.all(eligible.map(async candidate => {
+    const decoded = candidate.decoded_swap;
+    try {
+      const response = await fetch("/api/arbitrage/simulate", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        cache: "no-store",
+        body: JSON.stringify({
+          token_in: decoded.token_path[0],
+          token_out: decoded.token_path[1],
+          amount_in: parseRawAmount(decoded.amount_specified),
+          v2_fee_bps: 30
+        })
+      });
+      const payload = await response.json();
+      if (!response.ok) return { hash: candidate.hash, error: payload.error || payload || "No fresh cross-venue route" };
+      return { hash: candidate.hash, token_in: decoded.token_path[0], ...payload };
+    } catch (error) {
+      return { hash: candidate.hash, error: "Evaluator request failed" };
+    }
+  }));
+  cachedOpportunityEvaluations = results;
+  return results;
+}
+
 const clock = document.getElementById("clock");
 const txFeed = document.getElementById("tx-feed");
 const feedCount = document.getElementById("feed-count");
@@ -634,6 +694,42 @@ async function refreshTelemetry() {
     const edgeDetail = document.querySelector("#net-edge-detail");
     if (candidateCard) candidateCard.textContent = Number(opportunities.length).toLocaleString();
     const decodedCount = opportunities.filter(item => item && item.decoded_swap && Array.isArray(item.decoded_swap.token_path)).length;
+    const evaluations = await evaluateOpportunityCandidates(opportunities);
+    const netCandidates = evaluations.flatMap(result => (result.cycles || [])
+      .filter(cycle => cycle.net_profit_start_token !== null && cycle.net_profit_start_token !== undefined)
+      .map(cycle => ({ result, cycle })));
+    const bestNet = netCandidates.sort((a, b) => {
+      const left = BigInt(a.cycle.net_profit_start_token);
+      const right = BigInt(b.cycle.net_profit_start_token);
+      return left > right ? -1 : left < right ? 1 : 0;
+    })[0];
+    if (bestNet && edgeValue) {
+      const token = bestNet.result.token_in.toLowerCase();
+      const metadata = [...pools, ...v3Pools].find(pool =>
+        [pool.token0, pool.token1, pool.token_in, pool.token_out].some(address => address && address.toLowerCase() === token)
+      );
+      let decimals = 18;
+      if (metadata) {
+        decimals = metadata.token0 && metadata.token0.toLowerCase() === token
+          ? Number(metadata.token0_decimals ?? 18)
+          : metadata.token1 && metadata.token1.toLowerCase() === token
+            ? Number(metadata.token1_decimals ?? 18)
+            : Number(metadata.token_in_decimals ?? 18);
+      }
+      const tokenLabel = token === "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2"
+        ? "ETH"
+        : token === "0xdac17f958d2ee523a2206206994597c13d831ec7"
+          ? "USDT"
+          : token === "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"
+            ? "USDC" : token.slice(0, 6) + "…";
+      edgeValue.innerHTML = formatTokenUnits(bestNet.cycle.net_profit_start_token, decimals) + " <small>" + tokenLabel + "</small>";
+      if (edgeDetail) edgeDetail.textContent = (bestNet.cycle.profitable_after_gas ? "POSITIVE" : "NEGATIVE") + " · gas included · estimate only";
+    } else {
+      if (edgeValue) edgeValue.innerHTML = "— <small>START TOKEN</small>";
+      if (edgeDetail) edgeDetail.textContent = evaluations.length
+        ? "No complete fresh quote + gas conversion"
+        : "Waiting for an evaluable exact-input route";
+    }
     if (candidateDetail) candidateDetail.textContent = decodedCount + " decoded · screening only";
     if (edgeValue) edgeValue.innerHTML = "— <small>ETH</small>";
     if (edgeDetail) edgeDetail.textContent = "NOT CALCULATED · evaluator not connected";
@@ -665,8 +761,27 @@ async function refreshTelemetry() {
             : "Selector matched; calldata could not be fully decoded.";
           const status = document.createElement("small");
           status.className = "candidate-screening-status";
-          status.textContent = "SCREENED ONLY · NOT PROFIT SCORED · NO FRONT-RUNNING";
-          item.append(heading, hashLabel, hash, routeLabel, route, status);
+          const evaluation = evaluations.find(result => result.hash === candidate.hash);
+          if (evaluation && Array.isArray(evaluation.cycles)) {
+            const best = evaluation.cycles.filter(cycle => cycle.net_profit_start_token !== null && cycle.net_profit_start_token !== undefined)
+              .sort((a, b) => {
+                const left = BigInt(a.net_profit_start_token), right = BigInt(b.net_profit_start_token);
+                return left > right ? -1 : left < right ? 1 : 0;
+              })[0];
+            if (best) {
+              status.textContent = "EVALUATED · " + (best.profitable_after_gas ? "POSITIVE NET ESTIMATE" : "NEGATIVE AFTER GAS");
+              const details = document.createElement("small");
+              details.className = "candidate-screening-status";
+              details.textContent = "Net: " + best.net_profit_start_token + " raw starting-token units · gas: " + (best.gas_cost_start_token || "unavailable") + " · simulation only";
+              item.append(heading, hashLabel, hash, routeLabel, route, status, details);
+            } else {
+              status.textContent = "SCREENED · " + (evaluation.error || "NO COMPLETE GAS-ADJUSTED ROUTE");
+              item.append(heading, hashLabel, hash, routeLabel, route, status);
+            }
+          } else {
+            status.textContent = "SCREENED ONLY · NOT PROFIT SCORED · NO FRONT-RUNNING";
+            item.append(heading, hashLabel, hash, routeLabel, route, status);
+          }
           opportunityFeed.append(item);
         });
       }
