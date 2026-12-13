@@ -560,6 +560,7 @@ mod observer_tests {
 
         let state = AppState {
             dashboard: Arc::new(RwLock::new(DashboardSnapshot::default())),
+            history: None,
         };
         let endpoint = format!("ws://{address}");
         discover_candidate_pools(
@@ -648,6 +649,7 @@ mod observer_tests {
 
         let state = AppState {
             dashboard: Arc::new(RwLock::new(DashboardSnapshot::default())),
+            history: None,
         };
         let endpoint = format!("ws://{address}");
         observe_pending_transactions(&endpoint, state.clone(), Arc::new(Semaphore::new(1)))
