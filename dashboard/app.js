@@ -210,7 +210,9 @@ if (compareForm) {
       successful.sort((a, b) => a.amount === b.amount ? 0 : (a.amount > b.amount ? -1 : 1));
       const best = document.createElement("div");
       best.className = "compare-best";
-      best.textContent = successful.length ? "Highest gross output: " + successful[0].name + " · " + successful[0].amount.toString() + " raw units. This is not a net-profit or execution recommendation." : "No successful quote available.";
+      best.textContent = payload.best_gross_output_venue && payload.best_gross_output_amount
+        ? "Highest gross output: " + payload.best_gross_output_venue + " · " + payload.best_gross_output_amount + " raw units. This is not a net-profit or execution recommendation."
+        : (successful.length ? "Highest gross output: " + successful[0].name + " · " + successful[0].amount.toString() + " raw units. This is not a net-profit or execution recommendation." : "No successful quote available.");
       compareResults.append(best);
       compareResults.hidden = false;
       compareMessage.textContent = "Comparison completed. Outputs are raw units of the same output token; no gas-normalized ranking is calculated.";
