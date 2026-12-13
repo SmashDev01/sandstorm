@@ -58,3 +58,13 @@ jobs:
           fs.writeFileSync("/tmp/SandstormArbitrageExecutor.abi.json", JSON.stringify(artifact.abi));
           console.log("Solidity 0.8.24 compile passed (optimizer + viaIR).");
           NODE
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: stable
+      - name: Run executor unit tests
+        run: forge test -vvv
