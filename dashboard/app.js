@@ -47,8 +47,18 @@ async function evaluateOpportunityCandidates(candidates) {
           v2_fee_bps: 30
         })
       });
-      const payload = await response.json();
-      if (!response.ok) return { hash: candidate.hash, error: payload.error || payload || "No fresh cross-venue route" };
+      const responseText = await response.text();
+      let payload;
+      try { payload = JSON.parse(responseText); } catch { payload = responseText; }
+      if (!response.ok) {
+        const message = payload && typeof payload === "object"
+          ? (payload.error || payload.message || responseText)
+          : String(payload || "No fresh cross-venue route");
+        return { hash: candidate.hash, error: message };
+      }
+      if (!payload || typeof payload !== "object") {
+        return { hash: candidate.hash, error: "Evaluator returned an unreadable response" };
+      }
       return { hash: candidate.hash, token_in: decoded.token_path[0], ...payload };
     } catch (error) {
       return { hash: candidate.hash, error: "Evaluator request failed" };
@@ -728,9 +738,14 @@ async function refreshTelemetry() {
       if (edgeDetail) edgeDetail.textContent = (bestNet.cycle.profitable_after_gas ? "POSITIVE" : "NEGATIVE") + " · gas included · estimate only";
     } else {
       if (edgeValue) edgeValue.innerHTML = "— <small>START TOKEN</small>";
+      const firstFailure = evaluations.find(result => result.error)
+        || evaluations.find(result => (result.cycles || []).some(cycle => cycle.gas_conversion_error || cycle.error));
+      const failureMessage = firstFailure
+        ? (firstFailure.error || (firstFailure.cycles || []).map(cycle => cycle.gas_conversion_error || cycle.error).filter(Boolean)[0])
+        : "";
       if (edgeDetail) edgeDetail.textContent = evaluations.length
-        ? "No complete fresh quote + gas conversion"
-        : "Waiting for an evaluable exact-input route";
+        ? "NOT CALCULATED · " + (failureMessage || "No complete fresh quote + gas conversion")
+        : "NOT CALCULATED · Waiting for an eligible exact-input route";
     }
     if (candidateDetail) candidateDetail.textContent = decodedCount + " decoded · evaluator checked";
     const opportunityFeed = document.getElementById("opportunity-feed");
