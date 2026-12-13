@@ -1515,7 +1515,11 @@ fn signed_profit(returned: u128, amount_in: u128) -> String {
     if returned >= amount_in {
         (returned - amount_in).to_string()
     } else {
-        format!("-{}", amount_in - retasync fn simulate_cross_venue_arbitrage(
+        format!("-{}", amount_in - returned)
+    }
+}
+
+async fn simulate_cross_venue_arbitrage(
     State(state): State<AppState>,
     Json(request): Json<CrossProtocolCompareRequest>,
 ) -> Result<Json<CrossVenueArbitrageSimulation>, (StatusCode, String)> {
@@ -1538,7 +1542,6 @@ fn signed_profit(returned: u128, amount_in: u128) -> String {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs();
 
-    // V2 is optional: a pair with only V3 liquidity must still be evaluable.
     let v2_pool = snapshot.pools.iter()
         .filter(|pool| {
             (pool.token_in.eq_ignore_ascii_case(&request.token_in)
@@ -1581,7 +1584,6 @@ fn signed_profit(returned: u128, amount_in: u128) -> String {
         })
         .cloned().collect();
     v3_pools.sort_by_key(|pool| std::cmp::Reverse(pool.observed_at_unix_secs));
-    // Distinct pools may share a fee tier. Deduplicate by address, not by fee.
     let mut seen_addresses = std::collections::BTreeSet::new();
     v3_pools.retain(|pool| seen_addresses.insert(pool.pool_address.to_ascii_lowercase()));
     v3_pools.truncate(8);
@@ -1606,8 +1608,7 @@ fn signed_profit(returned: u128, amount_in: u128) -> String {
     let mut cycles = Vec::with_capacity(v3_pools.len() * 2 + v3_pools.len() * v3_pools.len());
     let mut request_id = 4000_u64;
 
-    // Existing V2 <-> V3 cycles, only when a fresh V2 snapshot is available.
-    if let (Some(v2_pool), Some((reserve_in, reserve_out, v2_forward_out))) =
+    if let (Some(_pool), Some((reserve_in, reserve_out, v2_forward_out))) =
         (v2_pool.as_ref(), v2_quote)
     {
         for pool in &v3_pools {
@@ -1690,8 +1691,6 @@ fn signed_profit(returned: u128, amount_in: u128) -> String {
         }
     }
 
-    // V3 <-> V3 cycles. Quote both pools in opposite directions; do not assume
-    // fee tiers uniquely identify pools.
     for i in 0..v3_pools.len() {
         for j in (i + 1)..v3_pools.len() {
             let first = &v3_pools[i];
@@ -1762,8 +1761,6 @@ fn signed_profit(returned: u128, amount_in: u128) -> String {
         }
     }
 
-    // Gas estimate includes both QuoterV2 legs for V3/V3; V2 routes retain a
-    // conservative 150k V2-leg allowance. Apply the same 20% safety margin.
     let gas_price = rpc_gas_price(&mut socket, 9000).await.ok();
     const WETH: &str = "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2";
     for (index, cycle) in cycles.iter_mut().enumerate() {
@@ -1778,8 +1775,8 @@ fn signed_profit(returned: u128, amount_in: u128) -> String {
             cycle.gas_conversion_error = Some("Network gas price unavailable".to_owned());
             continue;
         };
-        let v2_overhead = if cycle.route.contains("uniswap_v2") { 150_000_u128 } else { 100_000_u128 };
-        let Some(gas_units) = v3_gas.checked_add(v2_overhead) else {
+        let overhead = if cycle.route.contains("uniswap_v2") { 150_000_u128 } else { 100_000_u128 };
+        let Some(gas_units) = v3_gas.checked_add(overhead) else {
             cycle.gas_conversion_error = Some("Gas estimate overflow".to_owned());
             continue;
         };
