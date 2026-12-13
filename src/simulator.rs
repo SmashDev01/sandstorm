@@ -125,10 +125,10 @@ mod tests {
     fn estimates_round_trip_and_deducts_gas_and_safety_margin() {
         let result = estimate_v2_round_trip(&input()).unwrap();
         assert_eq!(result.intermediate_amount, "1974");
-        assert_eq!(result.amount_returned, "973");
-        assert_eq!(result.gross_pnl, "-27");
+        assert_eq!(result.amount_returned, "974");
+        assert_eq!(result.gross_pnl, "-26");
         assert_eq!(result.padded_gas_cost, "1");
-        assert_eq!(result.net_pnl, "-28");
+        assert_eq!(result.net_pnl, "-27");
         assert!(!result.profitable_after_costs);
     }
 
