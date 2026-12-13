@@ -1713,6 +1713,58 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn history_route_returns_persisted_pool_observations() {
+        let path = std::env::temp_dir().join(format!(
+            "sandstorm-history-{}-{}.jsonl",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        ));
+        let store = HistoryStore::new(path.clone()).unwrap();
+        let state = AppState {
+            dashboard: Arc::new(RwLock::new(DashboardSnapshot::default())),
+            history: Some(Arc::new(Mutex::new(store))),
+        };
+        record_pool(
+            &state,
+            PoolSnapshot {
+                transaction_hash: format!("0x{}", "a".repeat(64)),
+                token_in: format!("0x{:040x}", 1),
+                token_out: format!("0x{:040x}", 2),
+                pair_address: format!("0x{:040x}", 3),
+                token0: format!("0x{:040x}", 1),
+                token0_decimals: Some(18),
+                token1_decimals: Some(6),
+                reserve0: "1000".to_owned(),
+                reserve1: "2000".to_owned(),
+                reserve_timestamp: 42,
+                observed_at_unix_secs: 100,
+            },
+        )
+        .await;
+
+        let response = app(state)
+            .oneshot(
+                Request::builder()
+                    .uri("/api/history")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(value["enabled"], true);
+        assert_eq!(value["count"], 1);
+        assert_eq!(value["events"][0]["event_type"], "uniswap_v2_pool_snapshot");
+        assert_eq!(value["events"][0]["data"]["reserve0"], "1000");
+        let _ = fs::remove_file(path);
+    }
+
+    #[tokio::test]
     async fn backtest_http_route_returns_gas_adjusted_results() {
         let response = app(test_state())
             .oneshot(
