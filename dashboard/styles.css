@@ -11,3 +11,13 @@
 .backtest-label{display:grid;gap:8px;margin:16px 0;color:var(--muted);font:10px var(--mono);letter-spacing:.6px}.backtest-label textarea{width:100%;min-height:160px;resize:vertical;border:1px solid var(--line);border-radius:5px;background:#080e16;color:#b9d8f4;padding:12px;font:11px/1.6 var(--mono);outline:none}.backtest-label textarea:focus{border-color:var(--accent)}.backtest-results{white-space:pre-wrap;overflow-wrap:anywhere;margin:14px 0;padding:14px;border:1px solid var(--line);border-radius:5px;background:#080e16;color:#b9d8f4;font:11px/1.7 var(--mono)}
 
 .full-width{grid-column:1/-1}
+
+/* Candidate feed: keep long Ethereum hashes inside their cards on narrow screens. */
+#opportunity-feed{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;min-width:0;width:100%}
+#opportunity-feed .opportunity-card{display:grid;grid-template-columns:minmax(0,1fr);gap:7px;min-width:0;width:100%;max-width:100%;overflow:hidden}
+#opportunity-feed .opportunity-card h3{min-width:0;overflow-wrap:anywhere;line-height:1.6}
+#opportunity-feed .hash-cell{display:block;width:100%;max-width:100%;min-width:0;margin:0;color:#dce6f2;font:10px/1.7 var(--mono);white-space:normal;overflow-wrap:anywhere;word-break:break-all}
+#opportunity-feed .candidate-field-label{color:#74849a;font:8px var(--mono);letter-spacing:1px}
+#opportunity-feed .candidate-route{min-width:0;max-width:100%;margin:0;color:#b8c7d8;font:10px/1.7 var(--mono);overflow-wrap:anywhere;word-break:break-word}
+#opportunity-feed .candidate-screening-status{display:block;color:#9aabbd;font-size:8px;line-height:1.6;overflow-wrap:anywhere}
+@media(max-width:760px){#opportunity-feed{gap:9px}#opportunity-feed .opportunity-card{padding:12px}}
