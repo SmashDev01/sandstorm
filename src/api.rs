@@ -999,24 +999,37 @@ where
             "value": value
         }, "latest"]
     });
-    socket.send(Message::Text(rpc_request.to_string().into())).await.map_err(|error| (
-        StatusCode::BAD_GATEWAY,
-        format!("eth_call request failed: {error}"),
-    ))?;
+    socket
+        .send(Message::Text(rpc_request.to_string().into()))
+        .await
+        .map_err(|error| {
+            (
+                StatusCode::BAD_GATEWAY,
+                format!("eth_call request failed: {error}"),
+            )
+        })?;
     loop {
-        let message = socket.next().await.ok_or((
-            StatusCode::BAD_GATEWAY,
-            "RPC closed before eth_call response".to_owned(),
-        ))?.map_err(|error| (
-            StatusCode::BAD_GATEWAY,
-            format!("eth_call response failed: {error}"),
-        ))?;
+        let message = socket
+            .next()
+            .await
+            .ok_or((
+                StatusCode::BAD_GATEWAY,
+                "RPC closed before eth_call response".to_owned(),
+            ))?
+            .map_err(|error| {
+                (
+                    StatusCode::BAD_GATEWAY,
+                    format!("eth_call response failed: {error}"),
+                )
+            })?;
         match message {
             Message::Text(text) => {
-                let response: serde_json::Value = serde_json::from_str(&text).map_err(|error| (
-                    StatusCode::BAD_GATEWAY,
-                    format!("Invalid eth_call JSON: {error}"),
-                ))?;
+                let response: serde_json::Value = serde_json::from_str(&text).map_err(|error| {
+                    (
+                        StatusCode::BAD_GATEWAY,
+                        format!("Invalid eth_call JSON: {error}"),
+                    )
+                })?;
                 if response.get("id").and_then(serde_json::Value::as_u64) != Some(request_id) {
                     continue;
                 }
@@ -1026,21 +1039,29 @@ where
                         format!("Transaction eth_call reverted or was rejected: {error}"),
                     ));
                 }
-                return response.get("result").and_then(serde_json::Value::as_str)
+                return response
+                    .get("result")
+                    .and_then(serde_json::Value::as_str)
                     .map(str::to_owned)
                     .ok_or((
                         StatusCode::BAD_GATEWAY,
                         "eth_call response omitted its result".to_owned(),
                     ));
             }
-            Message::Ping(payload) => socket.send(Message::Pong(payload)).await.map_err(|error| (
-                StatusCode::BAD_GATEWAY,
-                format!("eth_call pong failed: {error}"),
-            ))?,
-            Message::Close(_) => return Err((
-                StatusCode::BAD_GATEWAY,
-                "RPC closed during eth_call".to_owned(),
-            )),
+            Message::Ping(payload) => {
+                socket.send(Message::Pong(payload)).await.map_err(|error| {
+                    (
+                        StatusCode::BAD_GATEWAY,
+                        format!("eth_call pong failed: {error}"),
+                    )
+                })?
+            }
+            Message::Close(_) => {
+                return Err((
+                    StatusCode::BAD_GATEWAY,
+                    "RPC closed during eth_call".to_owned(),
+                ))
+            }
             _ => {}
         }
     }
@@ -1104,7 +1125,8 @@ async fn estimate_transaction_gas(
         &request.to,
         &request.data,
         &request.value,
-    ).await?;
+    )
+    .await?;
     let rpc_request = serde_json::json!({
         "jsonrpc": "2.0",
         "id": 9601_u64,
