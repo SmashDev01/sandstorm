@@ -2078,8 +2078,14 @@ mod tests {
         assert_eq!(value["profitable_after_costs"], false);
         assert_eq!(value["first_snapshot_age_secs"], 2);
         assert_eq!(value["second_snapshot_age_secs"], 3);
-        assert_eq!(value["execution"], "simulation_only_no_signing_or_submission");
-        assert!(value["limitations"].as_str().unwrap().contains("caller-supplied"));
+        assert_eq!(
+            value["execution"],
+            "simulation_only_no_signing_or_submission"
+        );
+        assert!(value["limitations"]
+            .as_str()
+            .unwrap()
+            .contains("caller-supplied"));
     }
 
     #[tokio::test]
