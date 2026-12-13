@@ -4,8 +4,7 @@ use crate::{
     pool::PoolSnapshot,
     quote::constant_product_amount_out,
     v3_pool::{
-        decode_quote_exact_input, encode_quote_exact_input, V3PoolSnapshot,
-        UNISWAP_V3_QUOTER_V2,
+        decode_quote_exact_input, encode_quote_exact_input, V3PoolSnapshot, UNISWAP_V3_QUOTER_V2,
     },
 };
 use axum::{
@@ -155,7 +154,6 @@ fn format_token_units(amount: u128, decimals: u8) -> String {
     }
 }
 
-
 #[derive(Deserialize)]
 struct V3QuoteRequest {
     token_path: Vec<String>,
@@ -225,13 +223,12 @@ async fn quote_v3(
             })?;
         match message {
             Message::Text(text) => {
-                let response: serde_json::Value =
-                    serde_json::from_str(&text).map_err(|error| {
-                        (
-                            StatusCode::BAD_GATEWAY,
-                            format!("Invalid RPC JSON: {error}"),
-                        )
-                    })?;
+                let response: serde_json::Value = serde_json::from_str(&text).map_err(|error| {
+                    (
+                        StatusCode::BAD_GATEWAY,
+                        format!("Invalid RPC JSON: {error}"),
+                    )
+                })?;
                 if response.get("id").and_then(serde_json::Value::as_u64) != Some(request_id) {
                     continue;
                 }
@@ -262,10 +259,7 @@ async fn quote_v3(
             }
             Message::Ping(payload) => {
                 socket.send(Message::Pong(payload)).await.map_err(|error| {
-                    (
-                        StatusCode::BAD_GATEWAY,
-                        format!("RPC pong failed: {error}"),
-                    )
+                    (StatusCode::BAD_GATEWAY, format!("RPC pong failed: {error}"))
                 })?;
             }
             Message::Close(_) => {
