@@ -103,6 +103,7 @@ pub fn decode_liquidity(result: &str) -> Option<String> {
 }
 
 /// Encodes the packed V3 path: token(20) + fee(3) + token(20) ...
+#[allow(clippy::chunks_exact_to_as_chunks)]
 pub fn encode_packed_path(tokens: &[String], fees: &[u32]) -> Option<Vec<u8>> {
     if tokens.len() < 2 || tokens.len() > 10 || fees.len() != tokens.len() - 1 {
         return None;
@@ -213,7 +214,7 @@ mod tests {
 
     #[test]
     fn decodes_quoter_v2_amount_and_gas_words() {
-        let mut words = vec![
+        let words = [
             format!("{:064x}", 1234_u64),
             format!("{:064x}", 128_u64),
             format!("{:064x}", 128_u64),
