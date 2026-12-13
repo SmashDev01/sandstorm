@@ -147,8 +147,20 @@ async fn discover_candidate_pools(
                     continue;
                 }
                 None => {
-                    record_v2_venue_lookup(state, venue, factory_address, "invalid_response", None).await;
-                    warn!(transaction_hash, venue, factory_address, "V2 factory returned an invalid pair address response");
+                    record_v2_venue_lookup(
+                        state,
+                        venue,
+                        factory_address,
+                        "invalid_response",
+                        None,
+                    )
+                    .await;
+                    warn!(
+                        transaction_hash,
+                        venue,
+                        factory_address,
+                        "V2 factory returned an invalid pair address response"
+                    );
                     continue;
                 }
             };
