@@ -53,7 +53,7 @@ contract SandstormMainnetForkTest {
         SandstormArbitrageExecutor executor = new SandstormArbitrageExecutor(address(this));
         executor.setV2Router(V2_ROUTER, true);
         executor.setV3Router(V3_ROUTER, true);
-        vm.deal(USDC, address(executor), 1_000_000);
+        vm.deal(USDC, address(executor), 1_000_000, true);
         (bool success, bytes memory reason) = address(executor).call(
             abi.encodeCall(executor.executeV3ThenV2, (
                 V3_ROUTER, V2_ROUTER, USDC, WETH, V3_FEE,
@@ -66,4 +66,4 @@ contract SandstormMainnetForkTest {
     }
 }
 
-// Mainnet fork integration coverage is enabled by the MAINNET_RPC_URL GitHub Actions secret.
+// Mainnet fork integration coverage uses MAINNET_RPC_URL or the public Ethereum RPC fallback.
