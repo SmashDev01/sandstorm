@@ -31,9 +31,21 @@ fn v2_method(selector: &str) -> Option<(&'static str, usize, &'static str)> {
         "0x4a25d94a" => Some(("swapTokensForExactETH", 2, "exact_output")),
         "0x7ff36ab5" => Some(("swapExactETHForTokens", 1, "exact_input")),
         "0xfb3bdb41" => Some(("swapETHForExactTokens", 1, "exact_output")),
-        "0x5c11d795" => Some(("swapExactTokensForTokensSupportingFeeOnTransferTokens", 2, "exact_input")),
-        "0x791ac947" => Some(("swapExactTokensForETHSupportingFeeOnTransferTokens", 2, "exact_input")),
-        "0xb6f9de95" => Some(("swapExactETHForTokensSupportingFeeOnTransferTokens", 1, "exact_input")),
+        "0x5c11d795" => Some((
+            "swapExactTokensForTokensSupportingFeeOnTransferTokens",
+            2,
+            "exact_input",
+        )),
+        "0x791ac947" => Some((
+            "swapExactTokensForETHSupportingFeeOnTransferTokens",
+            2,
+            "exact_input",
+        )),
+        "0xb6f9de95" => Some((
+            "swapExactETHForTokensSupportingFeeOnTransferTokens",
+            1,
+            "exact_input",
+        )),
         _ => None,
     }
 }
@@ -282,7 +294,8 @@ fn decode_v3_swap(input: &str, selector: &str) -> Option<DecodedSwap> {
 pub fn classify_swap_input(input: &str) -> Option<(&'static str, &'static str)> {
     let selector = input.get(..10)?.to_ascii_lowercase();
     match selector.as_str() {
-        "0x38ed1739" | "0x8803dbee" | "0x7ff36ab5" | "0x18cbafe5" | "0x4a25d94a" | "0xfb3bdb41" | "0x5c11d795" | "0x791ac947" | "0xb6f9de95" => {
+        "0x38ed1739" | "0x8803dbee" | "0x7ff36ab5" | "0x18cbafe5" | "0x4a25d94a" | "0xfb3bdb41"
+        | "0x5c11d795" | "0x791ac947" | "0xb6f9de95" => {
             Some(("swap_activity", "v2-compatible-router"))
         }
         "0x04e45aaf" | "0xb858183f" | "0x5023b4df" | "0x09b81346" | "0xdb3e2198" | "0x414bf389" => {
@@ -354,9 +367,21 @@ mod tests {
             address(2)
         );
         for (selector, expected_method, path_word) in [
-            ("0x5c11d795", "swapExactTokensForTokensSupportingFeeOnTransferTokens", 2),
-            ("0x791ac947", "swapExactTokensForETHSupportingFeeOnTransferTokens", 2),
-            ("0xb6f9de95", "swapExactETHForTokensSupportingFeeOnTransferTokens", 1),
+            (
+                "0x5c11d795",
+                "swapExactTokensForTokensSupportingFeeOnTransferTokens",
+                2,
+            ),
+            (
+                "0x791ac947",
+                "swapExactTokensForETHSupportingFeeOnTransferTokens",
+                2,
+            ),
+            (
+                "0xb6f9de95",
+                "swapExactETHForTokensSupportingFeeOnTransferTokens",
+                1,
+            ),
         ] {
             let input = format!("{selector}{args}");
             assert_eq!(
