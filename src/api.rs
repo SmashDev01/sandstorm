@@ -1,13 +1,12 @@
 use crate::{
     backtest::{run_backtest, BacktestRequest, BacktestResult},
     opportunity::OpportunityCandidate,
-    pool::eth_call_request,
-    pool::PoolSnapshot,
+    pool::{decode_token_address, eth_call_request, PoolSnapshot},
     quote::constant_product_amount_out,
     simulator::{estimate_v2_round_trip, V2RoundTripInput},
     v3_pool::{
         decode_liquidity, decode_pool_address, decode_quote_exact_input, decode_quote_exact_output,
-        decode_slot0, decode_token_address, encode_get_pool, encode_liquidity, encode_quote_exact_input,
+        decode_slot0, encode_get_pool, encode_liquidity, encode_quote_exact_input,
         encode_quote_exact_output, encode_slot0, V3PoolSnapshot, UNISWAP_V3_FACTORY,
         UNISWAP_V3_QUOTER_V2,
     },
