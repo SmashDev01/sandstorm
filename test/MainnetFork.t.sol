@@ -1,0 +1,67 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.24;
+
+import "../contracts/SandstormArbitrageExecutor.sol";
+
+interface VmFork {
+    function envOr(string calldata name, string calldata defaultValue) external returns (string memory);
+    function createSelectFork(string calldata rpcUrl) external returns (uint256);
+    function deal(address token, address to, uint256 give) external;
+}
+
+contract SandstormMainnetForkTest {
+    VmFork private constant vm = VmFork(address(uint160(uint256(keccak256("hevm cheat code")))));
+    address private constant USDC = 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48;
+    address private constant WETH = 0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2;
+    address private constant V2_ROUTER = 0x7a250d5630B4cF539739dF2C5dAcb4c659F2488D;
+    address private constant V3_ROUTER = 0xE592427A0AEce92De3Edee1F18E0157C05861564;
+    uint24 private constant V3_FEE = 500;
+
+    function _fork() private {
+        string memory rpcUrl = vm.envOr("MAINNET_RPC_URL", "");
+        require(bytes(rpcUrl).length != 0, "MAINNET_RPC_URL missing");
+        vm.createSelectFork(rpcUrl);
+    }
+
+    function _assertProfitGuard(bytes memory reason) private pure {
+        require(reason.length >= 4, "missing revert data");
+        bytes4 selector;
+        assembly { selector := mload(add(reason, 32)) }
+        require(selector == SandstormArbitrageExecutor.InsufficientProfit.selector,
+            "did not reach profit guard; real router integration failed");
+    }
+
+    function testMainnetForkV2ThenV3ReachesProfitGuard() external {
+        _fork();
+        SandstormArbitrageExecutor executor = new SandstormArbitrageExecutor(address(this));
+        executor.setV2Router(V2_ROUTER, true);
+        executor.setV3Router(V3_ROUTER, true);
+        vm.deal(USDC, address(executor), 1_000_000);
+        (bool success, bytes memory reason) = address(executor).call(
+            abi.encodeCall(executor.executeV2ThenV3, (
+                V2_ROUTER, V3_ROUTER, USDC, WETH, V3_FEE,
+                uint256(1_000_000), uint256(1), uint256(1),
+                uint256(type(uint128).max), block.timestamp + 120
+            ))
+        );
+        require(!success, "expected minimum-profit revert");
+        _assertProfitGuard(reason);
+    }
+
+    function testMainnetForkV3ThenV2ReachesProfitGuard() external {
+        _fork();
+        SandstormArbitrageExecutor executor = new SandstormArbitrageExecutor(address(this));
+        executor.setV2Router(V2_ROUTER, true);
+        executor.setV3Router(V3_ROUTER, true);
+        vm.deal(USDC, address(executor), 1_000_000);
+        (bool success, bytes memory reason) = address(executor).call(
+            abi.encodeCall(executor.executeV3ThenV2, (
+                V3_ROUTER, V2_ROUTER, USDC, WETH, V3_FEE,
+                uint256(1_000_000), uint256(1), uint256(1),
+                uint256(type(uint128).max), block.timestamp + 120
+            ))
+        );
+        require(!success, "expected minimum-profit revert");
+        _assertProfitGuard(reason);
+    }
+}
