@@ -62,3 +62,12 @@ V3 QuoterV2 responses are read-only simulations against the RPC node state at th
 ## Safety boundary
 
 Sandstorm is intentionally designed for observation, simulation, and non-predatory execution research. It does not implement victim-targeting sandwich execution.
+
+
+## Observed pool history
+
+Sandstorm appends newly observed Uniswap V2 and V3 pool snapshots to JSONL storage. Configure `SANDSTORM_HISTORY_PATH` to choose the file location; the default is `./data/history.jsonl`. `GET /api/history` returns the latest 500 recorded events.
+
+This is an observation archive, not a complete chain history or a backtest dataset by itself. V2 records contain observed reserves; V3 records contain observed `slot0` and active liquidity, but not the complete tick bitmap/liquidity distribution needed to replay arbitrary V3 trades exactly. The current backtester still requires user-supplied realized sample outputs and gas costs.
+
+The Railway service currently has no attached volume. Its container filesystem is not durable across replacement/redeploy. For durable history, attach a Railway volume mounted at `/data` and set `SANDSTORM_HISTORY_PATH=/data/history.jsonl`. Without that volume, collection works while the current container lives but can be lost on redeploy.
