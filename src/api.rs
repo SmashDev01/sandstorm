@@ -17,7 +17,10 @@ use axum::{
 use futures_util::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
-use tokio::{io::{AsyncRead, AsyncWrite}, sync::RwLock};
+use tokio::{
+    io::{AsyncRead, AsyncWrite},
+    sync::RwLock,
+};
 use tokio_tungstenite::{connect_async, tungstenite::Message, WebSocketStream};
 use tower_http::services::ServeDir;
 
@@ -85,7 +88,10 @@ pub fn app(state: AppState) -> Router {
         .route("/api/quote/v3", post(quote_v3))
         .route("/api/compare/v3", post(compare_v3))
         .route("/api/compare", post(compare_cross_protocol))
-        .route("/api/arbitrage/simulate", post(simulate_cross_venue_arbitrage))
+        .route(
+            "/api/arbitrage/simulate",
+            post(simulate_cross_venue_arbitrage),
+        )
         .route("/api/quote/v3/exact-output", post(quote_v3_exact_output))
         .fallback_service(ServeDir::new("dashboard").append_index_html_on_directories(true))
         .with_state(state)
@@ -919,7 +925,6 @@ async fn compare_cross_protocol(
     }))
 }
 
-
 #[derive(Serialize)]
 struct CrossVenueCycle {
     route: &'static str,
@@ -1086,16 +1091,13 @@ async fn simulate_cross_venue_arbitrage(
         ));
     };
 
-    let v2_forward_out = constant_product_amount_out(
-        amount_in,
-        reserve_in,
-        reserve_out,
-        request.v2_fee_bps,
-    )
-    .ok_or((
-        StatusCode::BAD_REQUEST,
-        "V2 forward quote inputs are invalid or arithmetic overflowed".to_owned(),
-    ))?;
+    let v2_forward_out =
+        constant_product_amount_out(amount_in, reserve_in, reserve_out, request.v2_fee_bps).ok_or(
+            (
+                StatusCode::BAD_REQUEST,
+                "V2 forward quote inputs are invalid or arithmetic overflowed".to_owned(),
+            ),
+        )?;
 
     let mut v3_pools: Vec<V3PoolSnapshot> = snapshot
         .v3_pools
