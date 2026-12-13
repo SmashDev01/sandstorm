@@ -4,7 +4,7 @@ pragma solidity ^0.8.24;
 import "../contracts/SandstormArbitrageExecutor.sol";
 
 interface VmFork {
-    function deal(address token, address to, uint256 give, bool adjust) external;
+    function deal(address token, address to, uint256 give) external;
 }
 
 contract SandstormMainnetForkTest {
@@ -32,7 +32,7 @@ contract SandstormMainnetForkTest {
         SandstormArbitrageExecutor executor = new SandstormArbitrageExecutor(address(this));
         executor.setV2Router(V2_ROUTER, true);
         executor.setV3Router(V3_ROUTER, true);
-        vm.deal(USDC, address(executor), 1_000_000, true);
+        vm.deal(USDC, address(executor), 1_000_000);
         (bool success, bytes memory reason) = address(executor).call(
             abi.encodeCall(executor.executeV2ThenV3, (
                 V2_ROUTER, V3_ROUTER, USDC, WETH, V3_FEE,
@@ -49,7 +49,7 @@ contract SandstormMainnetForkTest {
         SandstormArbitrageExecutor executor = new SandstormArbitrageExecutor(address(this));
         executor.setV2Router(V2_ROUTER, true);
         executor.setV3Router(V3_ROUTER, true);
-        vm.deal(USDC, address(executor), 1_000_000, true);
+        vm.deal(USDC, address(executor), 1_000_000);
         (bool success, bytes memory reason) = address(executor).call(
             abi.encodeCall(executor.executeV3ThenV2, (
                 V3_ROUTER, V2_ROUTER, USDC, WETH, V3_FEE,
