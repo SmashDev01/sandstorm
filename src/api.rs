@@ -615,12 +615,15 @@ async fn cross_venue_markets(State(state): State<AppState>) -> Json<Vec<CrossVen
         } else {
             (token1, token0)
         };
-        groups.entry((token0, token1)).or_default().push(CrossVenuePool {
-            protocol: "uniswap_v2",
-            pool_address: pool.pair_address.to_ascii_lowercase(),
-            fee_tier: None,
-            observed_at_unix_secs: pool.observed_at_unix_secs,
-        });
+        groups
+            .entry((token0, token1))
+            .or_default()
+            .push(CrossVenuePool {
+                protocol: "uniswap_v2",
+                pool_address: pool.pair_address.to_ascii_lowercase(),
+                fee_tier: None,
+                observed_at_unix_secs: pool.observed_at_unix_secs,
+            });
     }
 
     for pool in &snapshot.v3_pools {
@@ -631,46 +634,53 @@ async fn cross_venue_markets(State(state): State<AppState>) -> Json<Vec<CrossVen
         } else {
             (token1, token0)
         };
-        groups.entry((token0, token1)).or_default().push(CrossVenuePool {
-            protocol: "uniswap_v3",
-            pool_address: pool.pool_address.to_ascii_lowercase(),
-            fee_tier: Some(pool.fee_tier),
-            observed_at_unix_secs: pool.observed_at_unix_secs,
-        });
+        groups
+            .entry((token0, token1))
+            .or_default()
+            .push(CrossVenuePool {
+                protocol: "uniswap_v3",
+                pool_address: pool.pool_address.to_ascii_lowercase(),
+                fee_tier: Some(pool.fee_tier),
+                observed_at_unix_secs: pool.observed_at_unix_secs,
+            });
     }
 
-    let markets = groups.into_iter().filter_map(|((token0, token1), venues)| {
-        let mut distinct: std::collections::BTreeMap<String, CrossVenuePool> =
-            std::collections::BTreeMap::new();
-        for venue in venues {
-            distinct.entry(venue.pool_address.clone())
-                .and_modify(|existing| {
-                    if venue.observed_at_unix_secs > existing.observed_at_unix_secs {
-                        *existing = venue.clone();
-                    }
-                })
-                .or_insert(venue);
-        }
-        if distinct.len() < 2 {
-            return None;
-        }
-        let venues: Vec<CrossVenuePool> = distinct.into_values().collect();
-        let latest_observed_at_unix_secs = venues.iter()
-            .map(|venue| venue.observed_at_unix_secs)
-            .max()
-            .unwrap_or_default();
-        Some(CrossVenueMarket {
-            token0,
-            token1,
-            distinct_pool_count: venues.len(),
-            venues,
-            latest_observed_at_unix_secs,
+    let markets = groups
+        .into_iter()
+        .filter_map(|((token0, token1), venues)| {
+            let mut distinct: std::collections::BTreeMap<String, CrossVenuePool> =
+                std::collections::BTreeMap::new();
+            for venue in venues {
+                distinct
+                    .entry(venue.pool_address.clone())
+                    .and_modify(|existing| {
+                        if venue.observed_at_unix_secs > existing.observed_at_unix_secs {
+                            *existing = venue.clone();
+                        }
+                    })
+                    .or_insert(venue);
+            }
+            if distinct.len() < 2 {
+                return None;
+            }
+            let venues: Vec<CrossVenuePool> = distinct.into_values().collect();
+            let latest_observed_at_unix_secs = venues
+                .iter()
+                .map(|venue| venue.observed_at_unix_secs)
+                .max()
+                .unwrap_or_default();
+            Some(CrossVenueMarket {
+                token0,
+                token1,
+                distinct_pool_count: venues.len(),
+                venues,
+                latest_observed_at_unix_secs,
+            })
         })
-    }).collect();
+        .collect();
 
     Json(markets)
 }
-
 
 pub async fn set_connected(state: &AppState, connected: bool) {
     state.dashboard.write().await.connected = connected;
@@ -852,38 +862,52 @@ mod tests {
         let state = test_state();
         let token0 = format!("0x{:040x}", 1);
         let token1 = format!("0x{:040x}", 2);
-        record_pool(&state, PoolSnapshot {
-            transaction_hash: format!("0x{}", "a".repeat(64)),
-            token_in: token0.clone(),
-            token_out: token1.clone(),
-            pair_address: format!("0x{:040x}", 3),
-            token0: token0.clone(),
-            token0_decimals: Some(18),
-            token1_decimals: Some(6),
-            reserve0: "10000".to_owned(),
-            reserve1: "20000".to_owned(),
-            reserve_timestamp: 42,
-            observed_at_unix_secs: 100,
-        }).await;
-        record_v3_pool(&state, V3PoolSnapshot {
-            transaction_hash: format!("0x{}", "b".repeat(64)),
-            token_in: token0.clone(),
-            token_out: token1.clone(),
-            pool_address: format!("0x{:040x}", 4),
-            token0: token0.clone(),
-            token1: token1.clone(),
-            token0_decimals: Some(18),
-            token1_decimals: Some(6),
-            fee_tier: 3000,
-            sqrt_price_x96: "0x01".to_owned(),
-            tick: 0,
-            liquidity: "1000".to_owned(),
-            observed_at_unix_secs: 101,
-        }).await;
+        record_pool(
+            &state,
+            PoolSnapshot {
+                transaction_hash: format!("0x{}", "a".repeat(64)),
+                token_in: token0.clone(),
+                token_out: token1.clone(),
+                pair_address: format!("0x{:040x}", 3),
+                token0: token0.clone(),
+                token0_decimals: Some(18),
+                token1_decimals: Some(6),
+                reserve0: "10000".to_owned(),
+                reserve1: "20000".to_owned(),
+                reserve_timestamp: 42,
+                observed_at_unix_secs: 100,
+            },
+        )
+        .await;
+        record_v3_pool(
+            &state,
+            V3PoolSnapshot {
+                transaction_hash: format!("0x{}", "b".repeat(64)),
+                token_in: token0.clone(),
+                token_out: token1.clone(),
+                pool_address: format!("0x{:040x}", 4),
+                token0: token0.clone(),
+                token1: token1.clone(),
+                token0_decimals: Some(18),
+                token1_decimals: Some(6),
+                fee_tier: 3000,
+                sqrt_price_x96: "0x01".to_owned(),
+                tick: 0,
+                liquidity: "1000".to_owned(),
+                observed_at_unix_secs: 101,
+            },
+        )
+        .await;
 
-        let response = app(state).oneshot(
-            Request::builder().uri("/api/markets").body(Body::empty()).unwrap()
-        ).await.unwrap();
+        let response = app(state)
+            .oneshot(
+                Request::builder()
+                    .uri("/api/markets")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
         assert_eq!(response.status(), axum::http::StatusCode::OK);
         let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
         let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
