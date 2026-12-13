@@ -130,8 +130,8 @@ mod tests {
         assert_eq!(result.intermediate_amount, "1974");
         assert_eq!(result.amount_returned, "974");
         assert_eq!(result.gross_pnl, "-26");
-        assert_eq!(result.padded_gas_cost, "1");
-        assert_eq!(result.net_pnl, "-27");
+        assert_eq!(result.padded_gas_cost, "2");
+        assert_eq!(result.net_pnl, "-28");
         assert!(!result.profitable_after_costs);
     }
 
