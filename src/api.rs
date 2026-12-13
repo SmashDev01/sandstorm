@@ -237,7 +237,6 @@ struct HistoryV2BacktestRequest {
     safety_margin_bps: u16,
 }
 
-
 async fn backtest_history_v2(
     State(state): State<AppState>,
     Json(request): Json<HistoryV2BacktestRequest>,
