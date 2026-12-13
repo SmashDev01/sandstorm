@@ -1004,7 +1004,9 @@ async fn estimate_transaction_gas(
     }
     if !request.value.starts_with("0x")
         || request.value.len() < 3
-        || !request.value[2..].bytes().all(|byte| byte.is_ascii_hexdigit())
+        || !request.value[2..]
+            .bytes()
+            .all(|byte| byte.is_ascii_hexdigit())
     {
         return Err((
             StatusCode::BAD_REQUEST,
@@ -1084,13 +1086,14 @@ async fn estimate_transaction_gas(
                         StatusCode::BAD_GATEWAY,
                         "eth_estimateGas response omitted its result".to_owned(),
                     ))?;
-                let gas = u128::from_str_radix(raw.strip_prefix("0x").unwrap_or(raw), 16)
-                    .map_err(|_| {
+                let gas = u128::from_str_radix(raw.strip_prefix("0x").unwrap_or(raw), 16).map_err(
+                    |_| {
                         (
                             StatusCode::BAD_GATEWAY,
                             "eth_estimateGas returned an invalid gas quantity".to_owned(),
                         )
-                    })?;
+                    },
+                )?;
                 return Ok(Json(TransactionGasEstimateResponse {
                     gas_estimate: gas.to_string(),
                     model: "ethereum_eth_estimateGas",
@@ -1101,12 +1104,7 @@ async fn estimate_transaction_gas(
             Message::Ping(payload) => socket
                 .send(Message::Pong(payload))
                 .await
-                .map_err(|error| {
-                    (
-                        StatusCode::BAD_GATEWAY,
-                        format!("RPC pong failed: {error}"),
-                    )
-                })?,
+                .map_err(|error| (StatusCode::BAD_GATEWAY, format!("RPC pong failed: {error}")))?,
             Message::Close(_) => {
                 return Err((
                     StatusCode::BAD_GATEWAY,
