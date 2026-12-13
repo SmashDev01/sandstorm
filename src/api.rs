@@ -1507,7 +1507,11 @@ where
 }
 
 fn signed_amount_difference(lhs: u128, rhs: u128) -> String {
-    if lhs >= rhs { (lhs - rhs).to_string() } else { format!("-{}", rhs - lhs) }
+    if lhs >= rhs {
+        (lhs - rhs).to_string()
+    } else {
+        format!("-{}", rhs - lhs)
+    }
 }
 
 fn signed_profit(returned: u128, amount_in: u128) -> String {
@@ -1769,10 +1773,18 @@ async fn simulate_cross_venue_arbitrage(
     let gas_price = rpc_gas_price(&mut socket, 9000).await.ok();
     const WETH: &str = "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2";
     for (index, cycle) in cycles.iter_mut().enumerate() {
-        let Some(gross_profit) = cycle.gross_profit.as_deref().and_then(|v| v.parse::<i128>().ok()) else {
+        let Some(gross_profit) = cycle
+            .gross_profit
+            .as_deref()
+            .and_then(|v| v.parse::<i128>().ok())
+        else {
             continue;
         };
-        let Some(v3_gas) = cycle.v3_gas_estimate.as_deref().and_then(|v| v.parse::<u128>().ok()) else {
+        let Some(v3_gas) = cycle
+            .v3_gas_estimate
+            .as_deref()
+            .and_then(|v| v.parse::<u128>().ok())
+        else {
             cycle.gas_conversion_error = Some("V3 gas estimate unavailable".to_owned());
             continue;
         };
@@ -1788,7 +1800,11 @@ async fn simulate_cross_venue_arbitrage(
             cycle.gas_conversion_error = Some("Gas-cost arithmetic overflow".to_owned());
             continue;
         };
-        let Some(padded_gas_wei) = raw_gas_cost.checked_mul(12_000).and_then(|v| v.checked_add(9_999)).map(|v| v / 10_000) else {
+        let Some(padded_gas_wei) = raw_gas_cost
+            .checked_mul(12_000)
+            .and_then(|v| v.checked_add(9_999))
+            .map(|v| v / 10_000)
+        else {
             cycle.gas_conversion_error = Some("Padded gas-cost arithmetic overflow".to_owned());
             continue;
         };
@@ -1804,7 +1820,9 @@ async fn simulate_cross_venue_arbitrage(
                     &conversion_path,
                     fee,
                     padded_gas_wei,
-                ).await {
+                )
+                .await
+                {
                     converted = Some(amount);
                     break;
                 }
@@ -1816,7 +1834,9 @@ async fn simulate_cross_venue_arbitrage(
         if let Some(cost) = gas_cost_token {
             cycle.gas_cost_start_token = Some(cost.to_string());
             let net = if gross_profit >= 0 {
-                (gross_profit as u128).checked_sub(cost).map(|v| v.to_string())
+                (gross_profit as u128)
+                    .checked_sub(cost)
+                    .map(|v| v.to_string())
                     .unwrap_or_else(|| format!("-{}", cost - gross_profit as u128))
             } else {
                 format!("-{}", gross_profit.unsigned_abs().saturating_add(cost))
@@ -1824,7 +1844,8 @@ async fn simulate_cross_venue_arbitrage(
             cycle.profitable_after_gas = net.parse::<i128>().ok().is_some_and(|value| value > 0);
             cycle.net_profit_start_token = Some(net);
         } else {
-            cycle.gas_conversion_error = Some("Could not quote WETH gas cost into the starting token".to_owned());
+            cycle.gas_conversion_error =
+                Some("Could not quote WETH gas cost into the starting token".to_owned());
         }
     }
 
@@ -1832,7 +1853,12 @@ async fn simulate_cross_venue_arbitrage(
         .iter()
         .enumerate()
         .filter_map(|(index, cycle)| {
-            cycle.amount_returned.as_ref()?.parse::<u128>().ok().map(|amount| (index, amount))
+            cycle
+                .amount_returned
+                .as_ref()?
+                .parse::<u128>()
+                .ok()
+                .map(|amount| (index, amount))
         })
         .max_by_key(|(_, amount)| *amount)
         .map(|(index, _)| index);
