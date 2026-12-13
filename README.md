@@ -73,3 +73,19 @@ Sandstorm appends newly observed Uniswap V2 and V3 pool snapshots to JSONL stora
 This is an observation archive, not a complete chain history or a backtest dataset by itself. V2 records contain observed reserves; V3 records contain observed `slot0` and active liquidity, but not the complete tick bitmap/liquidity distribution needed to replay arbitrary V3 trades exactly. The current backtester still requires user-supplied realized sample outputs and gas costs.
 
 The Railway service currently has no attached volume. Its container filesystem is not durable across replacement/redeploy. For durable history, attach a Railway volume mounted at `/data` and set `SANDSTORM_HISTORY_PATH=/data/history.jsonl`. Without that volume, collection works while the current container lives but can be lost on redeploy.
+
+
+## Exact transaction gas estimation (read-only)
+
+The API exposes `POST /api/gas/estimate` for Ethereum JSON-RPC `eth_estimateGas` against the latest state. Example request:
+
+```json
+{
+  "from": "0x1111111111111111111111111111111111111111",
+  "to": "0x2222222222222222222222222222222222222222",
+  "data": "0x12345678",
+  "value": "0x0"
+}
+```
+
+The example addresses and calldata are placeholders, not a runnable swap. A successful result estimates gas only for the exact supplied transaction fields and the RPC node's latest state. The node may reject a simulation if the sender lacks ETH, token balance, or allowance, or if the calldata would revert. This endpoint does not construct router calldata, guarantee future execution, sign, or submit transactions. The dashboard's cross-venue cycle gas remains explicitly heuristic until a supported route builder supplies the actual router call and sender context.
