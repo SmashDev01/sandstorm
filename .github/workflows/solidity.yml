@@ -22,8 +22,39 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
+      - name: Prepare standard-json input
+        run: |
+          node <<'NODE'
+          const fs = require("fs");
+          const source = fs.readFileSync("contracts/SandstormArbitrageExecutor.sol", "utf8");
+          const input = {
+            language: "Solidity",
+            sources: { "SandstormArbitrageExecutor.sol": { content: source } },
+            settings: {
+              optimizer: { enabled: true, runs: 200 },
+              viaIR: true,
+              outputSelection: { "*": { "*": ["abi", "evm.bytecode.object"] } }
+            }
+          };
+          fs.writeFileSync("/tmp/sandstorm-solc-input.json", JSON.stringify(input));
+          NODE
       - name: Compile executor with pinned solc
         run: |
-          mkdir -p /tmp/sandstorm-solc
-          npx --yes solc@0.8.24 --bin --abi contracts/SandstormArbitrageExecutor.sol -o /tmp/sandstorm-solc
-          test -s /tmp/sandstorm-solc/contracts_SandstormArbitrageExecutor_sol_SandstormArbitrageExecutor.bin
+          npx --yes solc@0.8.24 --standard-json < /tmp/sandstorm-solc-input.json > /tmp/sandstorm-solc-output.json
+          node <<'NODE'
+          const fs = require("fs");
+          const raw = fs.readFileSync("/tmp/sandstorm-solc-output.json", "utf8");
+          const start = raw.indexOf("{");
+          if (start < 0) throw new Error("solc returned no JSON output");
+          const output = JSON.parse(raw.slice(start));
+          const errors = (output.errors || []).filter(item => item.severity === "error");
+          if (errors.length) {
+            for (const error of errors) process.stderr.write(error.formattedMessage + "\n");
+            process.exit(1);
+          }
+          const artifact = output.contracts?.["SandstormArbitrageExecutor.sol"]?.SandstormArbitrageExecutor;
+          if (!artifact?.evm?.bytecode?.object) throw new Error("Executor bytecode was not emitted");
+          fs.writeFileSync("/tmp/SandstormArbitrageExecutor.bin", artifact.evm.bytecode.object);
+          fs.writeFileSync("/tmp/SandstormArbitrageExecutor.abi.json", JSON.stringify(artifact.abi));
+          console.log("Solidity 0.8.24 compile passed (optimizer + viaIR).");
+          NODE
