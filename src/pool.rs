@@ -1,12 +1,14 @@
 use serde::Serialize;
 
-/// A verified on-chain Uniswap V2 pair snapshot. Reserve values remain raw token units.
+/// A verified on-chain V2 pair snapshot. Reserve values remain raw token units; venue and factory identify its protocol.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct PoolSnapshot {
     pub transaction_hash: String,
     pub token_in: String,
     pub token_out: String,
     pub pair_address: String,
+    pub venue: String,
+    pub factory_address: String,
     pub token0: String,
     pub token0_decimals: Option<u8>,
     pub token1_decimals: Option<u8>,
@@ -40,6 +42,11 @@ pub fn eth_call_request(id: u64, to: &str, data: &str) -> Option<serde_json::Val
 /// These helpers only encode/decode eth_call payloads. They do not submit
 /// transactions and do not assume that a pair exists until the factory says so.
 pub const UNISWAP_V2_FACTORY: &str = "0x5c69bee701ef814a2b6a3edd4b1652cb9cc5aa6f";
+pub const SUSHISWAP_V2_FACTORY: &str = "0xc0aee478e3658e2610c5f7a4a2e1777ce9e4f2ac";
+pub const V2_VENUES: &[(&str, &str)] = &[
+    ("Uniswap V2", UNISWAP_V2_FACTORY),
+    ("SushiSwap V2", SUSHISWAP_V2_FACTORY),
+];
 const GET_PAIR_SELECTOR: &str = "e6a43905";
 const GET_RESERVES_SELECTOR: &str = "0902f1ac";
 const TOKEN0_SELECTOR: &str = "0dfe1681";
