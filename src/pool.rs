@@ -8,6 +8,8 @@ pub struct PoolSnapshot {
     pub token_out: String,
     pub pair_address: String,
     pub token0: String,
+    pub token0_decimals: Option<u8>,
+    pub token1_decimals: Option<u8>,
     pub reserve0: String,
     pub reserve1: String,
     pub reserve_timestamp: u32,
@@ -42,6 +44,7 @@ const GET_PAIR_SELECTOR: &str = "e6a43905";
 const GET_RESERVES_SELECTOR: &str = "0902f1ac";
 const TOKEN0_SELECTOR: &str = "0dfe1681";
 const TOKEN1_SELECTOR: &str = "d21220a7";
+const DECIMALS_SELECTOR: &str = "313ce567";
 
 fn normalize_address(address: &str) -> Option<String> {
     let raw = address.strip_prefix("0x").unwrap_or(address);
@@ -96,6 +99,24 @@ pub fn decode_token_address(result: &str) -> Option<String> {
     decode_pair_address(result).flatten()
 }
 
+/// Builds ERC-20 decimals() calldata.
+pub fn encode_decimals() -> String {
+    format!("0x{DECIMALS_SELECTOR}")
+}
+
+/// Decodes a standard ABI uint8 decimals() response, capped at 36 decimals.
+pub fn decode_decimals(result: &str) -> Option<u8> {
+    let raw = result.strip_prefix("0x")?;
+    if raw.len() != 64 || !raw.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return None;
+    }
+    if raw[..62].bytes().any(|byte| byte != b'0') {
+        return None;
+    }
+    let decimals = u8::from_str_radix(&raw[62..], 16).ok()?;
+    (decimals <= 36).then_some(decimals)
+}
+
 /// Builds pair.getReserves() calldata.
 pub fn encode_get_reserves() -> String {
     format!("0x{GET_RESERVES_SELECTOR}")
@@ -132,8 +153,9 @@ pub fn orient_reserves(
 #[cfg(test)]
 mod tests {
     use super::{
-        decode_pair_address, decode_reserves, decode_token_address, encode_get_pair,
-        encode_get_reserves, encode_token0, encode_token1, eth_call_request, orient_reserves,
+        decode_decimals, decode_pair_address, decode_reserves, decode_token_address,
+        encode_decimals, encode_get_pair, encode_get_reserves, encode_token0, encode_token1,
+        eth_call_request, orient_reserves,
     };
 
     fn address(value: u8) -> String {
@@ -188,6 +210,15 @@ mod tests {
             Some(format!("0x{:040x}", 456))
         );
         assert_eq!(decode_token_address(&format!("0x{}", "0".repeat(64))), None);
+    }
+
+    #[test]
+    fn encodes_and_decodes_erc20_decimals() {
+        assert_eq!(encode_decimals(), "0x313ce567");
+        assert_eq!(decode_decimals(&format!("0x{:064x}", 18)), Some(18));
+        assert_eq!(decode_decimals(&format!("0x{:064x}", 36)), Some(36));
+        assert_eq!(decode_decimals(&format!("0x{:064x}", 37)), None);
+        assert_eq!(decode_decimals("0x1234"), None);
     }
 
     #[test]
