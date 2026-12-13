@@ -1,6 +1,8 @@
 use serde::Serialize;
 
 pub const UNISWAP_V3_FACTORY: &str = "0x1f98431c8ad98523631ae4a59f267346ea31f984";
+pub const UNISWAP_V3_QUOTER_V2: &str = "0x61ffe014ba17989e743c5f6cb21bf9697530b21e";
+const QUOTE_EXACT_INPUT_SELECTOR: &str = "cdca1753";
 const GET_POOL_SELECTOR: &str = "1698ee82";
 const LIQUIDITY_SELECTOR: &str = "1a686502";
 const SLOT0_SELECTOR: &str = "3850c7bd";
@@ -100,11 +102,58 @@ pub fn decode_liquidity(result: &str) -> Option<String> {
     Some(u128::from_str_radix(raw, 16).ok()?.to_string())
 }
 
+/// Encodes the packed V3 path: token(20) + fee(3) + token(20) ...
+pub fn encode_packed_path(tokens: &[String], fees: &[u32]) -> Option<Vec<u8>> {
+    if tokens.len() < 2 || tokens.len() > 10 || fees.len() != tokens.len() - 1 {
+        return None;
+    }
+    let mut path = Vec::with_capacity(tokens.len() * 20 + fees.len() * 3);
+    for (index, token) in tokens.iter().enumerate() {
+        let normalized = normalize_address(token)?;
+        for chunk in normalized.as_bytes().chunks_exact(2) {
+            let pair = std::str::from_utf8(chunk).ok()?;
+            path.push(u8::from_str_radix(pair, 16).ok()?);
+        }
+        if let Some(fee) = fees.get(index) {
+            if *fee > 0x00ff_ffff { return None; }
+            path.push((fee >> 16) as u8);
+            path.push((fee >> 8) as u8);
+            path.push(*fee as u8);
+        }
+    }
+    Some(path)
+}
+
+/// Builds QuoterV2 quoteExactInput(bytes,uint256) calldata for a multi-hop route.
+pub fn encode_quote_exact_input(tokens: &[String], fees: &[u32], amount_in: &str) -> Option<String> {
+    let amount = amount_in.parse::<u128>().ok()?;
+    let path = encode_packed_path(tokens, fees)?;
+    let padded_len = path.len().checked_add(31)? / 32 * 32;
+    let mut encoded_path = String::with_capacity(padded_len * 2);
+    for byte in &path { encoded_path.push_str(&format!("{byte:02x}")); }
+    encoded_path.push_str(&"0".repeat((padded_len - path.len()) * 2));
+    Some(format!(
+        "0x{QUOTE_EXACT_INPUT_SELECTOR}{:064x}{:064x}{:064x}{}",
+        64_u64, amount, path.len(), encoded_path
+    ))
+}
+
+/// Reads the amountOut and gasEstimate words from a QuoterV2 quoteExactInput result.
+pub fn decode_quote_exact_input(result: &str) -> Option<(String, String)> {
+    let raw = result.strip_prefix("0x")?;
+    if raw.len() < 256 || !raw.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return None;
+    }
+    let amount_out = u128::from_str_radix(raw.get(0..64)?, 16).ok()?.to_string();
+    let gas_estimate = u128::from_str_radix(raw.get(192..256)?, 16).ok()?.to_string();
+    Some((amount_out, gas_estimate))
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
-        decode_liquidity, decode_pool_address, decode_slot0, encode_get_pool, encode_liquidity,
-        encode_slot0,
+        decode_liquidity, decode_pool_address, decode_quote_exact_input, decode_slot0,
+        encode_get_pool, encode_liquidity, encode_quote_exact_input, encode_slot0,
     };
 
     fn address(value: u8) -> String {
@@ -139,6 +188,21 @@ mod tests {
             decode_liquidity(&format!("0x{:064x}", 987654)),
             Some("987654".to_owned())
         );
+    }
+
+    #[test]
+    fn encodes_quoter_v2_multihop_quote_call() {
+        let tokens = vec![address(1), address(2)];
+        let call = encode_quote_exact_input(&tokens, &[3000], "1000").unwrap();
+        assert!(call.starts_with("0xcdca1753"));
+        assert_eq!(call.len(), 2 + 8 + 64 * 4 + 128);
+    }
+
+    #[test]
+    fn decodes_quoter_v2_amount_and_gas_words() {
+        let mut words = vec![format!("{:064x}", 1234_u64), format!("{:064x}", 128_u64), format!("{:064x}", 128_u64), format!("{:064x}", 45678_u64)];
+        let result = format!("0x{}", words.join(""));
+        assert_eq!(decode_quote_exact_input(&result), Some(("1234".to_owned(), "45678".to_owned())));
     }
 
     #[test]
