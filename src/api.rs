@@ -88,6 +88,8 @@ struct PoolQuoteResponse {
     reserve_timestamp: u32,
     token_in_decimals: Option<u8>,
     token_out_decimals: Option<u8>,
+    amount_in_formatted: Option<String>,
+    amount_out_formatted: Option<String>,
 }
 
 async fn quote(
@@ -117,6 +119,28 @@ async fn quote(
         fee_bps: request.fee_bps,
         model: "constant_product_v2",
     }))
+}
+
+/// Formats a raw ERC-20 integer amount without floating-point precision loss.
+fn format_token_units(amount: u128, decimals: u8) -> String {
+    let raw = amount.to_string();
+    let decimals = decimals as usize;
+    if decimals == 0 {
+        return raw;
+    }
+    let padded = if raw.len() <= decimals {
+        format!("{}{}", "0".repeat(decimals + 1 - raw.len()), raw)
+    } else {
+        raw
+    };
+    let split = padded.len() - decimals;
+    let whole = &padded[..split];
+    let fraction = padded[split..].trim_end_matches('0');
+    if fraction.is_empty() {
+        whole.to_owned()
+    } else {
+        format!("{whole}.{fraction}")
+    }
 }
 
 const MAX_POOL_RESERVE_AGE_SECS: u64 = 120;
@@ -190,6 +214,8 @@ async fn quote_from_pool(
                 "Invalid quote inputs or arithmetic overflow".to_owned(),
             ),
         )?;
+    let amount_in_formatted = token_in_decimals.map(|decimals| format_token_units(amount_in, decimals));
+    let amount_out_formatted = token_out_decimals.map(|decimals| format_token_units(amount_out, decimals));
 
     Ok(Json(PoolQuoteResponse {
         amount_out: amount_out.to_string(),
@@ -199,6 +225,8 @@ async fn quote_from_pool(
         reserve_timestamp: pool.reserve_timestamp,
         token_in_decimals,
         token_out_decimals,
+        amount_in_formatted,
+        amount_out_formatted,
     }))
 }
 
@@ -415,7 +443,17 @@ mod tests {
         assert_eq!(value["reserve_timestamp"], timestamp);
         assert_eq!(value["token_in_decimals"], 18);
         assert_eq!(value["token_out_decimals"], 6);
+        assert_eq!(value["amount_in_formatted"], "0.000000000000001");
+        assert_eq!(value["amount_out_formatted"], "0.001813");
         assert_eq!(value["model"], "constant_product_v2_live_reserves_estimate");
+    }
+
+    #[test]
+    fn formats_raw_token_units_without_floating_point() {
+        assert_eq!(format_token_units(1813, 6), "0.001813");
+        assert_eq!(format_token_units(1813, 18), "0.000000000000001813");
+        assert_eq!(format_token_units(1000, 3), "1");
+        assert_eq!(format_token_units(42, 0), "42");
     }
 
     #[tokio::test]
