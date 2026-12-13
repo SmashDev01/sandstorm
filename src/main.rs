@@ -128,7 +128,21 @@ async fn discover_candidate_pools(
                 Ok(result) => result,
                 Err(error) => {
                     record_v2_venue_lookup(state, venue, factory_address, "rpc_error", None).await;
-                    return Err(error);
+                    warn!(
+                        transaction_hash,
+                        venue,
+                        factory_address,
+                        error = %error,
+                        "V2 factory lookup failed; reconnecting before checking the next venue"
+                    );
+                    // A failed call must not silently prevent the next configured
+                    // venue from being checked. Reconnect to recover from a closed or
+                    // desynchronized socket; if reconnecting also fails, surface it.
+                    socket = match connect_async(endpoint).await {
+                        Ok((reconnected, _)) => reconnected,
+                        Err(reconnect_error) => return Err(reconnect_error.into()),
+                    };
+                    continue;
                 }
             };
             request_id += 1;
