@@ -41,6 +41,7 @@ pub fn app(state: AppState) -> Router {
         .route("/api/opportunities", get(opportunities))
         .route("/api/pools", get(pools))
         .route("/api/quote", post(quote))
+        .route("/api/quote/pool", post(quote_from_pool))
         .fallback_service(ServeDir::new("dashboard").append_index_html_on_directories(true))
         .with_state(state)
 }
@@ -70,6 +71,23 @@ struct QuoteResponse {
     model: &'static str,
 }
 
+#[derive(Deserialize)]
+struct PoolQuoteRequest {
+    token_in: String,
+    token_out: String,
+    amount_in: String,
+    fee_bps: u16,
+}
+
+#[derive(Serialize)]
+struct PoolQuoteResponse {
+    amount_out: String,
+    fee_bps: u16,
+    model: &'static str,
+    pair_address: String,
+    reserve_timestamp: u32,
+}
+
 async fn quote(
     Json(request): Json<QuoteRequest>,
 ) -> Result<Json<QuoteResponse>, (StatusCode, String)> {
@@ -96,6 +114,67 @@ async fn quote(
         amount_out: amount_out.to_string(),
         fee_bps: request.fee_bps,
         model: "constant_product_v2",
+    }))
+}
+
+async fn quote_from_pool(
+    State(state): State<AppState>,
+    Json(request): Json<PoolQuoteRequest>,
+) -> Result<Json<PoolQuoteResponse>, (StatusCode, String)> {
+    let amount_in = request.amount_in.parse::<u128>().map_err(|_| {
+        (
+            StatusCode::BAD_REQUEST,
+            "amount_in must be a non-negative integer string".to_owned(),
+        )
+    })?;
+    let snapshot = state.dashboard.read().await;
+    let pool = snapshot
+        .pools
+        .iter()
+        .find(|pool| {
+            (pool.token_in.eq_ignore_ascii_case(&request.token_in)
+                && pool.token_out.eq_ignore_ascii_case(&request.token_out))
+                || (pool.token_in.eq_ignore_ascii_case(&request.token_out)
+                    && pool.token_out.eq_ignore_ascii_case(&request.token_in))
+        })
+        .ok_or((
+            StatusCode::NOT_FOUND,
+            "No discovered Uniswap V2 pool for this token pair".to_owned(),
+        ))?;
+
+    let reserve0 = pool.reserve0.parse::<u128>().map_err(|_| {
+        (StatusCode::BAD_REQUEST, "Stored reserve0 is invalid".to_owned())
+    })?;
+    let reserve1 = pool.reserve1.parse::<u128>().map_err(|_| {
+        (StatusCode::BAD_REQUEST, "Stored reserve1 is invalid".to_owned())
+    })?;
+    let (reserve_in, reserve_out) = if request.token_in.eq_ignore_ascii_case(&pool.token0) {
+        (reserve0, reserve1)
+    } else if request.token_out.eq_ignore_ascii_case(&pool.token0) {
+        (reserve1, reserve0)
+    } else {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "Token direction does not match the discovered pair".to_owned(),
+        ));
+    };
+    let amount_out = constant_product_amount_out(
+        amount_in,
+        reserve_in,
+        reserve_out,
+        request.fee_bps,
+    )
+    .ok_or((
+        StatusCode::BAD_REQUEST,
+        "Invalid quote inputs or arithmetic overflow".to_owned(),
+    ))?;
+
+    Ok(Json(PoolQuoteResponse {
+        amount_out: amount_out.to_string(),
+        fee_bps: request.fee_bps,
+        model: "constant_product_v2_live_reserves_estimate",
+        pair_address: pool.pair_address.clone(),
+        reserve_timestamp: pool.reserve_timestamp,
     }))
 }
 
@@ -258,6 +337,46 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(response.status(), axum::http::StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn pool_quote_uses_latest_discovered_reserves_and_token_direction() {
+        let state = test_state();
+        record_pool(
+            &state,
+            PoolSnapshot {
+                transaction_hash: format!("0x{}", "a".repeat(64)),
+                token_in: format!("0x{:040x}", 1),
+                token_out: format!("0x{:040x}", 2),
+                pair_address: format!("0x{:040x}", 3),
+                token0: format!("0x{:040x}", 1),
+                reserve0: "10000".to_owned(),
+                reserve1: "20000".to_owned(),
+                reserve_timestamp: 42,
+            },
+        )
+        .await;
+
+        let response = app(state)
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/quote/pool")
+                    .header("content-type", "application/json")
+                    .body(Body::from(format!(
+                        r#"{{"token_in":"0x{:040x}","token_out":"0x{:040x}","amount_in":"1000","fee_bps":30}}"#,
+                        1, 2
+                    )))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), axum::http::StatusCode::OK);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(value["amount_out"], "1813");
+        assert_eq!(value["reserve_timestamp"], 42);
+        assert_eq!(value["model"], "constant_product_v2_live_reserves_estimate");
     }
 
     #[tokio::test]
