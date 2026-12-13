@@ -458,6 +458,8 @@ async function refreshTelemetry() {
         poolBody.replaceChildren();
         for (const pool of pools) {
           const row = document.createElement("tr");
+          const venueCell = document.createElement("td");
+          venueCell.textContent = pool.venue || "Unknown V2 venue";
           const pairCell = document.createElement("td");
           pairCell.className = "hash-cell";
           pairCell.textContent = pool.pair_address.slice(0, 10) + "…" + pool.pair_address.slice(-6);
@@ -469,11 +471,11 @@ async function refreshTelemetry() {
           reserve1Cell.textContent = pool.reserve1;
           const timeCell = document.createElement("td");
           timeCell.textContent = String(pool.reserve_timestamp);
-          row.append(pairCell, pathCell, reserve0Cell, reserve1Cell, timeCell);
+          row.append(venueCell, pairCell, pathCell, reserve0Cell, reserve1Cell, timeCell);
           poolBody.append(row);
         }
       } else {
-        poolBody.innerHTML = '<tr class="empty-row"><td colspan="5"><div class="empty-state"><div class="empty-symbol">◉</div><strong>No pools discovered yet</strong><span>Verified pool reads appear here after a supported V2 swap is decoded.</span></div></td></tr>';
+        poolBody.innerHTML = '<tr class="empty-row"><td colspan="6"><div class="empty-state"><div class="empty-symbol">◉</div><strong>No pools discovered yet</strong><span>Verified pool reads appear here after a supported V2 swap is decoded.</span></div></td></tr>';
       }
     }
     const v3PoolBody = document.getElementById("v3-pool-feed");
