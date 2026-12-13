@@ -316,8 +316,9 @@ async fn backtest_history_v2(
     let mut samples = Vec::new();
     let mut matched_snapshots = 0usize;
     for event in events {
-        if event.get("event_type").and_then(serde_json::Value::as_str)
-            != Some("uniswap_v2_pool_snapshot")
+        let event_type = event.get("event_type").and_then(serde_json::Value::as_str);
+        if event_type != Some("v2_pool_snapshot")
+            && event_type != Some("uniswap_v2_pool_snapshot")
         {
             continue;
         }
@@ -892,6 +893,8 @@ fn default_v2_fee_bps() -> u16 {
 
 #[derive(Serialize)]
 struct CrossProtocolV2Quote {
+    venue: String,
+    factory_address: String,
     pool_address: String,
     amount_out: String,
     fee_bps_assumption: u16,
@@ -999,11 +1002,13 @@ async fn compare_cross_protocol(
             ),
         )?;
     let v2 = CrossProtocolV2Quote {
+        venue: v2_pool.venue.clone(),
+        factory_address: v2_pool.factory_address.clone(),
         pool_address: v2_pool.pair_address.clone(),
         amount_out: v2_amount_out.to_string(),
         fee_bps_assumption: request.v2_fee_bps,
         reserve_age_secs: now.saturating_sub(v2_pool.observed_at_unix_secs),
-        model: "uniswap_v2_constant_product_live_reserves_estimate",
+        model: "v2_constant_product_live_reserves_estimate",
     };
 
     let mut v3_pools: Vec<V3PoolSnapshot> = snapshot
@@ -1826,7 +1831,7 @@ pub async fn record_pool(state: &AppState, pool: PoolSnapshot) {
     if let Some(store) = &state.history {
         if let Ok(store) = store.lock() {
             if let Err(error) = store.append(
-                "uniswap_v2_pool_snapshot",
+                "v2_pool_snapshot",
                 serde_json::to_value(&pool).unwrap_or_default(),
             ) {
                 tracing::warn!(error = %error, "could not persist V2 pool history");
@@ -1835,7 +1840,9 @@ pub async fn record_pool(state: &AppState, pool: PoolSnapshot) {
     }
     let mut snapshot = state.dashboard.write().await;
     if snapshot.pools.iter().any(|item| {
-        item.transaction_hash == pool.transaction_hash && item.pair_address == pool.pair_address
+        item.transaction_hash == pool.transaction_hash
+            && item.pair_address == pool.pair_address
+            && item.factory_address == pool.factory_address
     }) {
         return;
     }
@@ -1942,7 +1949,7 @@ mod tests {
         let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(value["enabled"], true);
         assert_eq!(value["count"], 1);
-        assert_eq!(value["events"][0]["event_type"], "uniswap_v2_pool_snapshot");
+        assert_eq!(value["events"][0]["event_type"], "v2_pool_snapshot");
         assert_eq!(value["events"][0]["data"]["reserve0"], "1000");
         let _ = fs::remove_file(path);
     }
