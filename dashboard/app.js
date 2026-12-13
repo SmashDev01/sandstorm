@@ -553,17 +553,19 @@ async function refreshTelemetry() {
   if (telemetryRefreshInFlight) return;
   telemetryRefreshInFlight = true;
   try {
-    const [statusResponse, transactionsResponse, poolsResponse, v3PoolsResponse] = await Promise.all([
+    const [statusResponse, transactionsResponse, poolsResponse, v3PoolsResponse, opportunitiesResponse] = await Promise.all([
       fetch("/api/status", { cache: "no-store" }),
       fetch("/api/transactions", { cache: "no-store" }),
       fetch("/api/pools", { cache: "no-store" }),
-      fetch("/api/pools/v3", { cache: "no-store" })
+      fetch("/api/pools/v3", { cache: "no-store" }),
+      fetch("/api/opportunities", { cache: "no-store" })
     ]);
-    if (!statusResponse.ok || !transactionsResponse.ok || !poolsResponse.ok || !v3PoolsResponse.ok) throw new Error("API unavailable");
+    if (!statusResponse.ok || !transactionsResponse.ok || !poolsResponse.ok || !v3PoolsResponse.ok || !opportunitiesResponse.ok) throw new Error("API unavailable");
     const status = await statusResponse.json();
     const transactions = await transactionsResponse.json();
     const pools = await poolsResponse.json();
     const v3Pools = await v3PoolsResponse.json();
+    const opportunities = await opportunitiesResponse.json();
     document.getElementById("tx-count").textContent = Number(status.total_notifications).toLocaleString();
     const decodeDiagnostics = document.getElementById("v2-swap-decode-diagnostics");
     if (decodeDiagnostics) {
@@ -624,6 +626,41 @@ async function refreshTelemetry() {
         venueDiagnostics.append(table);
       } else {
         venueDiagnostics.textContent = "No V2 factory lookups recorded yet. Metrics populate when a supported V2 swap path is decoded.";
+      }
+    }
+    const candidateCard = document.querySelector("#candidate-count");
+    const candidateDetail = document.querySelector("#candidate-detail");
+    const edgeValue = document.querySelector("#net-edge-value");
+    const edgeDetail = document.querySelector("#net-edge-detail");
+    if (candidateCard) candidateCard.textContent = Number(opportunities.length).toLocaleString();
+    const decodedCount = opportunities.filter(item => item && item.decoded_swap && Array.isArray(item.decoded_swap.token_path)).length;
+    if (candidateDetail) candidateDetail.textContent = decodedCount + " decoded · screening only";
+    if (edgeValue) edgeValue.innerHTML = "— <small>ETH</small>";
+    if (edgeDetail) edgeDetail.textContent = "No verified route + gas quote yet";
+    const opportunityFeed = document.getElementById("opportunity-feed");
+    if (opportunityFeed) {
+      opportunityFeed.replaceChildren();
+      if (!opportunities.length) {
+        opportunityFeed.innerHTML = '<div class="empty-state"><div class="empty-symbol">⌘</div><strong>No swap candidates screened yet</strong><span>Decoded supported router transactions will appear here.</span></div>';
+      } else {
+        for (const candidate of opportunities.slice(0, 12)) {
+          const item = document.createElement("article");
+          item.className = "venue-card";
+          const heading = document.createElement("h3");
+          heading.textContent = (candidate.protocol_hint || "unknown protocol").toUpperCase() + " · " + (candidate.classification || "screened");
+          const hash = document.createElement("p");
+          hash.className = "hash-cell";
+          hash.textContent = candidate.hash || "Transaction hash unavailable";
+          const route = document.createElement("p");
+          const decoded = candidate.decoded_swap;
+          route.textContent = decoded && Array.isArray(decoded.token_path)
+            ? decoded.token_path.map(address => String(address).slice(0, 8) + "…" + String(address).slice(-5)).join(" → ")
+            : "Selector matched; calldata could not be fully decoded.";
+          const status = document.createElement("small");
+          status.textContent = "SCREENED · NOT A PROFITABLE OPPORTUNITY · NO FRONT-RUNNING";
+          item.append(heading, hash, route, status);
+          opportunityFeed.append(item);
+        }
       }
     }
     document.getElementById("unique-count").textContent = Number(status.unique_transactions).toLocaleString();
