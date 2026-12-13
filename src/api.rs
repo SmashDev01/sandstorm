@@ -201,7 +201,7 @@ async fn quote_from_pool(
             (reserve0, reserve1, pool.token0_decimals, pool.token1_decimals)
         } else if request.token_out.eq_ignore_ascii_case(&pool.token0) {
             (reserve1, reserve0, pool.token1_decimals, pool.token0_decimals)
-    } else {
+        } else {
         return Err((
             StatusCode::BAD_REQUEST,
             "Token direction does not match the discovered pair".to_owned(),
@@ -214,8 +214,10 @@ async fn quote_from_pool(
                 "Invalid quote inputs or arithmetic overflow".to_owned(),
             ),
         )?;
-    let amount_in_formatted = token_in_decimals.map(|decimals| format_token_units(amount_in, decimals));
-    let amount_out_formatted = token_out_decimals.map(|decimals| format_token_units(amount_out, decimals));
+    let amount_in_formatted =
+        token_in_decimals.map(|decimals| format_token_units(amount_in, decimals));
+    let amount_out_formatted =
+        token_out_decimals.map(|decimals| format_token_units(amount_out, decimals));
 
     Ok(Json(PoolQuoteResponse {
         amount_out: amount_out.to_string(),
