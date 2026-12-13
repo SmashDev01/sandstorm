@@ -446,7 +446,7 @@ async function refreshTelemetry() {
       if (metrics.length) {
         venueDiagnostics.replaceChildren();
         const table = document.createElement("table");
-        table.innerHTML = "<thead><tr><th>V2 VENUE</th><th>LOOKUPS</th><th>NO PAIR</th><th>VERIFIED PAIRS</th><th>RPC ERRORS</th><th>LAST VERIFIED PAIR</th></tr></thead>";
+        table.innerHTML = "<thead><tr><th>V2 VENUE</th><th>LOOKUPS</th><th>NO PAIR</th><th>VERIFIED PAIRS</th><th>RPC ERRORS</th><th>INVALID RESPONSES</th><th>LAST VERIFIED PAIR</th></tr></thead>";
         const body = document.createElement("tbody");
         for (const metric of metrics) {
           const row = document.createElement("tr");
@@ -456,6 +456,7 @@ async function refreshTelemetry() {
             Number(metric.pair_not_found).toLocaleString(),
             Number(metric.pairs_verified).toLocaleString(),
             Number(metric.rpc_errors).toLocaleString(),
+            Number(metric.invalid_responses).toLocaleString(),
             metric.last_pair_address ? metric.last_pair_address.slice(0, 10) + "…" + metric.last_pair_address.slice(-6) : "—"
           ];
           for (const value of values) {
