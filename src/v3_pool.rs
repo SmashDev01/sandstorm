@@ -91,7 +91,10 @@ pub fn decode_slot0(result: &str) -> Option<(String, i32)> {
 /// Decodes the uint128 liquidity() result without narrowing it to a machine float.
 pub fn decode_liquidity(result: &str) -> Option<String> {
     let raw = result.strip_prefix("0x")?;
-    if raw.len() != 64 || !raw.bytes().all(|byte| byte.is_ascii_hexdigit()) || raw[..32].bytes().any(|b| b != b'0') {
+    if raw.len() != 64
+        || !raw.bytes().all(|byte| byte.is_ascii_hexdigit())
+        || raw[..32].bytes().any(|byte| *byte != b'0')
+    {
         return None;
     }
     Some(u128::from_str_radix(raw, 16).ok()?.to_string())
@@ -99,7 +102,10 @@ pub fn decode_liquidity(result: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{decode_liquidity, decode_pool_address, decode_slot0, encode_get_pool, encode_liquidity, encode_slot0};
+    use super::{
+        decode_liquidity, decode_pool_address, decode_slot0, encode_get_pool, encode_liquidity,
+        encode_slot0,
+    };
 
     fn address(value: u8) -> String {
         format!("0x{:040x}", value)
@@ -119,21 +125,33 @@ mod tests {
             decode_pool_address(&format!("0x{}{:040x}", "0".repeat(24), 123)),
             Some(Some(address(123)))
         );
-        assert_eq!(decode_pool_address(&format!("0x{}", "0".repeat(64))), Some(None));
+        assert_eq!(
+            decode_pool_address(&format!("0x{}", "0".repeat(64))),
+            Some(None)
+        );
     }
 
     #[test]
     fn encodes_pool_state_calls_and_decodes_liquidity() {
         assert_eq!(encode_liquidity(), "0x1a686502");
         assert_eq!(encode_slot0(), "0x3850c7bd");
-        assert_eq!(decode_liquidity(&format!("0x{:064x}", 987654)), Some("987654".to_owned()));
+        assert_eq!(
+            decode_liquidity(&format!("0x{:064x}", 987654)),
+            Some("987654".to_owned())
+        );
     }
 
     #[test]
     fn decodes_slot0_sqrt_price_and_signed_tick() {
-        let mut words = vec![format!("{:064x}", 123456789_u128), format!("{:064x}", 0x00ff_fffe_u32)];
+        let mut words = vec![
+            format!("{:064x}", 123456789_u128),
+            format!("{:064x}", 0x00ff_fffe_u32),
+        ];
         words.extend((0..5).map(|_| format!("{:064x}", 0)));
         let result = format!("0x{}", words.join(""));
-        assert_eq!(decode_slot0(&result), Some((format!("0x{:040x}", 123456789), -2)));
+        assert_eq!(
+            decode_slot0(&result),
+            Some((format!("0x{:040x}", 123456789), -2))
+        );
     }
 }
