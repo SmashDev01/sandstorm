@@ -1842,9 +1842,6 @@ fn signed_profit(returned: u128, amount_in: u128) -> String {
         limitations: "Read-only estimates using fresh pool observations and Uniswap V3 QuoterV2 quotes. V2 legs use constant-product reserve math; V3/V3 legs quote two distinct pools in opposite directions. Gas uses QuoterV2 estimates plus a conservative route overhead and 20% margin, priced at eth_gasPrice and converted from WETH to the starting token where a V3 quote is available. Excludes block-ordering changes, exact router calldata, token taxes, MEV competition, and execution risk. No transaction is signed or sent.",
     }))
 }
-nt.",
-    }))
-}
 
 const MAX_POOL_RESERVE_AGE_SECS: u64 = 120;
 
