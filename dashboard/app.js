@@ -24,14 +24,29 @@ function formatTokenUnits(raw, decimals) {
   }
 }
 
-async function evaluateOpportunityCandidates(candidates) {
+async function evaluateOpportunityCandidates(candidates, pools, v3Pools) {
   if (Date.now() - lastOpportunityEvaluationAt < 15000) return cachedOpportunityEvaluations;
   lastOpportunityEvaluationAt = Date.now();
+  const samePair = (pool, tokenIn, tokenOut) => {
+    const a = String(pool.token0 || pool.token_in || "").toLowerCase();
+    const b = String(pool.token1 || pool.token_out || "").toLowerCase();
+    const x = String(tokenIn).toLowerCase();
+    const y = String(tokenOut).toLowerCase();
+    return (a === x && b === y) || (a === y && b === x);
+  };
+  const hasMarketRoute = (tokenIn, tokenOut) => {
+    const v2Matches = pools.filter(pool => samePair(pool, tokenIn, tokenOut));
+    const v3Matches = v3Pools.filter(pool => samePair(pool, tokenIn, tokenOut)
+      && BigInt(pool.liquidity || "0") > 0n);
+    return (v2Matches.length > 0 && v3Matches.length > 0)
+      || new Set(v3Matches.map(pool => String(pool.pool_address || "").toLowerCase())).size >= 2;
+  };
   const eligible = candidates.filter(candidate => {
     const decoded = candidate && candidate.decoded_swap;
     return decoded && decoded.amount_semantics === "exact_input"
       && Array.isArray(decoded.token_path) && decoded.token_path.length === 2
-      && parseRawAmount(decoded.amount_specified);
+      && parseRawAmount(decoded.amount_specified)
+      && hasMarketRoute(decoded.token_path[0], decoded.token_path[1]);
   }).slice(0, 6);
   const results = await Promise.all(eligible.map(async candidate => {
     const decoded = candidate.decoded_swap;
@@ -713,7 +728,7 @@ async function refreshTelemetry() {
     const edgeDetail = document.querySelector("#net-edge-detail");
     if (candidateCard) candidateCard.textContent = Number(opportunities.length).toLocaleString();
     const decodedCount = opportunities.filter(item => item && item.decoded_swap && Array.isArray(item.decoded_swap.token_path)).length;
-    const evaluations = await evaluateOpportunityCandidates(opportunities);
+    const evaluations = await evaluateOpportunityCandidates(opportunities, pools, v3Pools);
     const netCandidates = evaluations.flatMap(result => (result.cycles || [])
       .filter(cycle => cycle.net_profit_start_token !== null && cycle.net_profit_start_token !== undefined)
       .map(cycle => ({ result, cycle })));
@@ -754,7 +769,7 @@ async function refreshTelemetry() {
         : "";
       if (edgeDetail) edgeDetail.textContent = evaluations.length
         ? "NOT CALCULATED · " + (failureMessage || "No complete fresh quote + gas conversion")
-        : "NOT CALCULATED · Waiting for an eligible exact-input route";
+        : "NOT CALCULATED · No pending candidate currently matches a discovered cross-venue market";
     }
     if (candidateDetail) candidateDetail.textContent = decodedCount + " decoded · evaluator checked";
     const opportunityFeed = document.getElementById("opportunity-feed");
