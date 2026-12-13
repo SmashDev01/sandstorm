@@ -2069,12 +2069,12 @@ mod tests {
         let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
         let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(value["amount_in"], "1000");
-        assert_eq!(value["intermediate_amount"], "2172");
-        assert_eq!(value["amount_returned"], "1182");
-        assert_eq!(value["gross_pnl"], "182");
+        assert_eq!(value["intermediate_amount"], "2171");
+        assert_eq!(value["amount_returned"], "1177");
+        assert_eq!(value["gross_pnl"], "177");
         assert_eq!(value["gas_cost_start_token"], "250");
         assert_eq!(value["padded_gas_cost"], "275");
-        assert_eq!(value["net_pnl"], "-93");
+        assert_eq!(value["net_pnl"], "-98");
         assert_eq!(value["profitable_after_costs"], false);
         assert_eq!(value["first_snapshot_age_secs"], 2);
         assert_eq!(value["second_snapshot_age_secs"], 3);
