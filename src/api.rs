@@ -68,7 +68,10 @@ impl HistoryStore {
     fn append_imported(&self, events: &[serde_json::Value]) -> Result<usize, std::io::Error> {
         let mut file = OpenOptions::new().create(true).append(true).open(&self.path)?;
         for event in events {
-            serde_json::to_writer(&mut file, event)?;
+            let encoded = serde_json::to_vec(event).map_err(|error| {
+                std::io::Error::new(std::io::ErrorKind::InvalidData, error)
+            })?;
+            file.write_all(&encoded)?;
             file.write_all(b"\\n")?;
         }
         file.flush()?;
