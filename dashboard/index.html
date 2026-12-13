@@ -65,6 +65,20 @@
         <div class="table-scroll"><table><thead><tr><th>POOL</th><th>TOKEN PATH</th><th>FEE</th><th>TICK</th><th>LIQUIDITY</th><th>OBSERVED</th></tr></thead><tbody id="v3-pool-feed"><tr class="empty-row"><td colspan="6"><div class="empty-state"><div class="empty-symbol">◈</div><strong>No V3 pools discovered yet</strong><span>Verified V3 pool state appears after a supported V3 swap is decoded.</span></div></td></tr></tbody></table></div>
         <div class="table-foot"><span>Factory: Uniswap V3 · Ethereum mainnet</span><span>READ-ONLY ETH_CALL · SLOT0 + LIQUIDITY</span></div>
       </section>
+      <section class="panel compare-panel" id="opportunities">
+        <div class="panel-head"><div><div class="panel-kicker">READ-ONLY ROUTE ANALYSIS</div><h2>Cross-venue quote comparison</h2></div><span class="health-badge">SIMULATION ONLY</span></div>
+        <p class="compare-intro">Compare a fresh discovered V2 reserve estimate against live Uniswap V3 QuoterV2 routes for the same token pair and input amount.</p>
+        <form id="compare-form" class="compare-form">
+          <label>Token in address<input id="compare-token-in" name="token_in" inputmode="text" autocomplete="off" placeholder="0x…" required pattern="0x[a-fA-F0-9]{40}"></label>
+          <label>Token out address<input id="compare-token-out" name="token_out" inputmode="text" autocomplete="off" placeholder="0x…" required pattern="0x[a-fA-F0-9]{40}"></label>
+          <label>Amount in · raw token units<input id="compare-amount" name="amount_in" inputmode="numeric" placeholder="1000000000000000000" required pattern="[0-9]+" min="1"></label>
+          <label>V2 fee assumption · bps<input id="compare-fee" name="v2_fee_bps" type="number" min="0" max="9999" value="30" required></label>
+          <button class="compare-submit" id="compare-submit" type="submit">RUN READ-ONLY COMPARISON ↗</button>
+        </form>
+        <div id="compare-message" class="compare-message" role="status" aria-live="polite">Enter two token addresses and a raw input amount. A fresh V2 pool observation (≤120 seconds) is required.</div>
+        <div id="compare-results" class="compare-results" hidden></div>
+        <div class="compare-disclaimer">Gross output comparison only. Excludes gas conversion, gas price, token transfer taxes, slippage after observation, MEV competition and execution risk. V2 fee is an assumption, not verified per pair. No transaction is signed or sent.</div>
+      </section>
       <footer><span> SANDSTORM <b>v0.1.0</b></span><span>BUILT FOR TRANSPARENCY <i>✳</i></span><a href="https://github.com/SmashDev01/sandstorm" target="_blank" rel="noreferrer">SOURCE CODE ↗</a></footer>
     </main>
   </div>
