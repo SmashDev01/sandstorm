@@ -188,7 +188,7 @@ fn decode_v3_single(input: &str, selector: &str) -> Option<DecodedSwap> {
         amount_limit: Some(uint_string(args, amount_index + 1)?),
         amount_semantics: if exact_output { "exact_output" } else { "exact_input" }.to_owned(),
         transaction_value: None,
-        token_path: if exact_output { vec![token_out, token_in] } else { vec![token_in, token_out] },
+        token_path: vec![token_in, token_out],
     })
 }
 
@@ -315,6 +315,51 @@ mod tests {
         assert_eq!(decoded.amount_specified, "0xde0b6b3a7640000");
         assert_eq!(decoded.amount_limit.as_deref(), Some("0x5a"));
         assert_eq!(decoded.amount_semantics, "exact_input");
+    }
+
+
+    #[test]
+    fn decodes_v3_exact_input_single_router02() {
+        let args = format!(
+            "{}{}{}{}{}{}{}",
+            address(1), address(2), word(3000), word(9), word(100), word(90), word(0)
+        );
+        let candidate = candidate_from_transaction(
+            &format!("0x{}", "b".repeat(64)),
+            &format!("0x04e45aaf{args}"),
+            None,
+        ).unwrap();
+        let decoded = candidate.decoded_swap.unwrap();
+        assert_eq!(decoded.method, "exactInputSingle");
+        assert_eq!(decoded.amount_specified, "0x64");
+        assert_eq!(decoded.amount_limit.as_deref(), Some("0x5a"));
+        assert_eq!(decoded.token_path, vec![
+            "0x0000000000000000000000000000000000000001",
+            "0x0000000000000000000000000000000000000002"
+        ]);
+    }
+
+    #[test]
+    fn decodes_v3_exact_input_packed_multi_hop_path() {
+        let packed_path = format!("{:040x}{:06x}{:040x}", 1, 3000, 2);
+        let mut tuple = format!("{}{}{}{}{}", word(160), word(9), word(0), word(100), word(90));
+        tuple.push_str(&word(packed_path.len() as u64 / 2));
+        tuple.push_str(&packed_path);
+        if packed_path.len() % 64 != 0 {
+            tuple.push_str(&"0".repeat(64 - packed_path.len() % 64));
+        }
+        let args = format!("{}{}", word(32), tuple);
+        let candidate = candidate_from_transaction(
+            &format!("0x{}", "c".repeat(64)),
+            &format!("0xb858183f{args}"),
+            None,
+        ).unwrap();
+        let decoded = candidate.decoded_swap.unwrap();
+        assert_eq!(decoded.method, "exactInput");
+        assert_eq!(decoded.amount_specified, "0x64");
+        assert_eq!(decoded.token_path.len(), 2);
+        assert_eq!(decoded.token_path[0], format!("0x{:040x}", 1));
+        assert_eq!(decoded.token_path[1], format!("0x{:040x}", 2));
     }
 
     #[test]
