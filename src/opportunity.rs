@@ -171,7 +171,9 @@ fn decode_v3_packed_path(path: &[u8]) -> Option<(Vec<String>, Vec<u32>)> {
         fee_tiers.push((u32::from(fee[0]) << 16) | (u32::from(fee[1]) << 8) | u32::from(fee[2]));
         offset = offset.checked_add(23)?;
     }
-    (2..=10).contains(&tokens.len()).then_some((tokens, fee_tiers))
+    (2..=10)
+        .contains(&tokens.len())
+        .then_some((tokens, fee_tiers))
 }
 
 fn decode_v3_dynamic_path(args: &[u8], exact_output: bool) -> Option<DecodedSwap> {
@@ -232,8 +234,11 @@ fn decode_v3_single(input: &str, selector: &str) -> Option<DecodedSwap> {
     let token_in = address_string(args, 0)?;
     let token_out = address_string(args, 1)?;
     let fee_word = word(args, 2)?;
-    if fee_word[..29].iter().any(|byte| *byte != 0) { return None; }
-    let fee_tier = (u32::from(fee_word[29]) << 16) | (u32::from(fee_word[30]) << 8) | u32::from(fee_word[31]);
+    if fee_word[..29].iter().any(|byte| *byte != 0) {
+        return None;
+    }
+    let fee_tier =
+        (u32::from(fee_word[29]) << 16) | (u32::from(fee_word[30]) << 8) | u32::from(fee_word[31]);
     let amount_index = if legacy { 5 } else { 4 };
     Some(DecodedSwap {
         method: if exact_output {
