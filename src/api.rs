@@ -1511,14 +1511,6 @@ where
     }
 }
 
-fn signed_amount_difference(lhs: u128, rhs: u128) -> String {
-    if lhs >= rhs {
-        (lhs - rhs).to_string()
-    } else {
-        format!("-{}", rhs - lhs)
-    }
-}
-
 fn signed_profit(returned: u128, amount_in: u128) -> String {
     if returned >= amount_in {
         (returned - amount_in).to_string()
