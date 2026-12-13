@@ -440,6 +440,37 @@ async function refreshTelemetry() {
     const pools = await poolsResponse.json();
     const v3Pools = await v3PoolsResponse.json();
     document.getElementById("tx-count").textContent = Number(status.total_notifications).toLocaleString();
+    const venueDiagnostics = document.getElementById("v2-venue-diagnostics");
+    if (venueDiagnostics) {
+      const metrics = Array.isArray(status.v2_venue_metrics) ? status.v2_venue_metrics : [];
+      if (metrics.length) {
+        venueDiagnostics.replaceChildren();
+        const table = document.createElement("table");
+        table.innerHTML = "<thead><tr><th>V2 VENUE</th><th>LOOKUPS</th><th>NO PAIR</th><th>VERIFIED PAIRS</th><th>RPC ERRORS</th><th>LAST VERIFIED PAIR</th></tr></thead>";
+        const body = document.createElement("tbody");
+        for (const metric of metrics) {
+          const row = document.createElement("tr");
+          const values = [
+            metric.venue,
+            Number(metric.lookup_attempts).toLocaleString(),
+            Number(metric.pair_not_found).toLocaleString(),
+            Number(metric.pairs_verified).toLocaleString(),
+            Number(metric.rpc_errors).toLocaleString(),
+            metric.last_pair_address ? metric.last_pair_address.slice(0, 10) + "…" + metric.last_pair_address.slice(-6) : "—"
+          ];
+          for (const value of values) {
+            const cell = document.createElement("td");
+            cell.textContent = String(value);
+            row.append(cell);
+          }
+          body.append(row);
+        }
+        table.append(body);
+        venueDiagnostics.append(table);
+      } else {
+        venueDiagnostics.textContent = "No V2 factory lookups recorded yet. Metrics populate when a supported V2 swap path is decoded.";
+      }
+    }
     document.getElementById("unique-count").textContent = Number(status.unique_transactions).toLocaleString();
     document.querySelector(".network-pill").innerHTML = status.connected
       ? '<span class="pulse"></span> RPC CONNECTED'
