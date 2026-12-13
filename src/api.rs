@@ -218,6 +218,7 @@ pub fn app(state: AppState) -> Router {
             post(simulate_cross_venue_arbitrage),
         )
         .route("/api/quote/v3/exact-output", post(quote_v3_exact_output))
+        .route("/api/gas/estimate", post(estimate_transaction_gas))
         .fallback_service(
             ServeDir::new("dashboard")
                 .append_index_html_on_directories(true)
@@ -952,6 +953,169 @@ async fn compare_v3(
         comparison: "gross_output_only_excludes_gas_costs_and_execution_risk",
         quoter: UNISWAP_V3_QUOTER_V2,
     }))
+}
+
+#[derive(Deserialize)]
+struct TransactionGasEstimateRequest {
+    from: String,
+    to: String,
+    data: String,
+    #[serde(default = "default_rpc_zero")]
+    value: String,
+}
+
+fn default_rpc_zero() -> String {
+    "0x0".to_owned()
+}
+
+#[derive(Serialize)]
+struct TransactionGasEstimateResponse {
+    gas_estimate: String,
+    model: &'static str,
+    block_tag: &'static str,
+    note: &'static str,
+}
+
+async fn estimate_transaction_gas(
+    Json(request): Json<TransactionGasEstimateRequest>,
+) -> Result<Json<TransactionGasEstimateResponse>, (StatusCode, String)> {
+    let valid_address = |value: &str| {
+        value.len() == 42
+            && value.starts_with("0x")
+            && value[2..].bytes().all(|byte| byte.is_ascii_hexdigit())
+    };
+    let valid_hex = |value: &str| {
+        value.starts_with("0x")
+            && value.len() >= 4
+            && value.len() % 2 == 0
+            && value[2..].bytes().all(|byte| byte.is_ascii_hexdigit())
+    };
+    if !valid_address(&request.from) || !valid_address(&request.to) {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "from and to must be valid 20-byte EVM addresses".to_owned(),
+        ));
+    }
+    if !valid_hex(&request.data) {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "data must be 0x-prefixed even-length transaction calldata".to_owned(),
+        ));
+    }
+    if !request.value.starts_with("0x")
+        || request.value.len() < 3
+        || !request.value[2..].bytes().all(|byte| byte.is_ascii_hexdigit())
+    {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "value must be a 0x-prefixed hexadecimal wei quantity".to_owned(),
+        ));
+    }
+
+    let endpoint = std::env::var("ETH_WS_URL")
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+        .ok_or((
+            StatusCode::SERVICE_UNAVAILABLE,
+            "ETH_WS_URL is not configured".to_owned(),
+        ))?;
+    let (mut socket, _) = connect_async(&endpoint).await.map_err(|error| {
+        (
+            StatusCode::BAD_GATEWAY,
+            format!("RPC WebSocket connection failed: {error}"),
+        )
+    })?;
+    let rpc_request = serde_json::json!({
+        "jsonrpc": "2.0",
+        "id": 9601_u64,
+        "method": "eth_estimateGas",
+        "params": [{
+            "from": request.from,
+            "to": request.to,
+            "data": request.data,
+            "value": request.value
+        }, "latest"]
+    });
+    socket
+        .send(Message::Text(rpc_request.to_string().into()))
+        .await
+        .map_err(|error| {
+            (
+                StatusCode::BAD_GATEWAY,
+                format!("eth_estimateGas request failed: {error}"),
+            )
+        })?;
+
+    loop {
+        let message = socket
+            .next()
+            .await
+            .ok_or((
+                StatusCode::BAD_GATEWAY,
+                "RPC closed before eth_estimateGas response".to_owned(),
+            ))?
+            .map_err(|error| {
+                (
+                    StatusCode::BAD_GATEWAY,
+                    format!("eth_estimateGas response failed: {error}"),
+                )
+            })?;
+        match message {
+            Message::Text(text) => {
+                let response: serde_json::Value = serde_json::from_str(&text).map_err(|error| {
+                    (
+                        StatusCode::BAD_GATEWAY,
+                        format!("Invalid eth_estimateGas JSON: {error}"),
+                    )
+                })?;
+                if response.get("id").and_then(serde_json::Value::as_u64) != Some(9601) {
+                    continue;
+                }
+                if let Some(error) = response.get("error") {
+                    return Err((
+                        StatusCode::UNPROCESSABLE_ENTITY,
+                        format!("Transaction gas simulation reverted or was rejected: {error}"),
+                    ));
+                }
+                let raw = response
+                    .get("result")
+                    .and_then(serde_json::Value::as_str)
+                    .ok_or((
+                        StatusCode::BAD_GATEWAY,
+                        "eth_estimateGas response omitted its result".to_owned(),
+                    ))?;
+                let gas = u128::from_str_radix(raw.strip_prefix("0x").unwrap_or(raw), 16)
+                    .map_err(|_| {
+                        (
+                            StatusCode::BAD_GATEWAY,
+                            "eth_estimateGas returned an invalid gas quantity".to_owned(),
+                        )
+                    })?;
+                return Ok(Json(TransactionGasEstimateResponse {
+                    gas_estimate: gas.to_string(),
+                    model: "ethereum_eth_estimateGas",
+                    block_tag: "latest",
+                    note: "Exact only for the supplied from/to/data/value against the RPC node's latest state. It does not build a router transaction, guarantee execution, or submit a transaction. Sender balance, token allowance, router address, calldata, and current chain state affect the result.",
+                }));
+            }
+            Message::Ping(payload) => socket
+                .send(Message::Pong(payload))
+                .await
+                .map_err(|error| {
+                    (
+                        StatusCode::BAD_GATEWAY,
+                        format!("RPC pong failed: {error}"),
+                    )
+                })?,
+            Message::Close(_) => {
+                return Err((
+                    StatusCode::BAD_GATEWAY,
+                    "RPC closed during eth_estimateGas".to_owned(),
+                ))
+            }
+            _ => {}
+        }
+    }
 }
 
 #[derive(Deserialize)]
