@@ -2,7 +2,7 @@ use crate::{
     backtest::{run_backtest, BacktestRequest, BacktestResult},
     opportunity::OpportunityCandidate,
     pool::eth_call_request,
-    pool::{PoolSnapshot, V2_VENUES},
+    pool::PoolSnapshot,
     quote::constant_product_amount_out,
     v3_pool::{
         decode_quote_exact_input, decode_quote_exact_output, encode_quote_exact_input,
@@ -105,6 +105,7 @@ pub struct V2VenueMetrics {
     pub pair_not_found: u64,
     pub pairs_verified: u64,
     pub rpc_errors: u64,
+    pub invalid_responses: u64,
     pub last_lookup_unix_secs: Option<u64>,
     pub last_pair_address: Option<String>,
 }
@@ -1859,6 +1860,7 @@ pub async fn record_v2_venue_lookup(
             pair_not_found: 0,
             pairs_verified: 0,
             rpc_errors: 0,
+            invalid_responses: 0,
             last_lookup_unix_secs: None,
             last_pair_address: None,
         });
@@ -1872,6 +1874,7 @@ pub async fn record_v2_venue_lookup(
             metrics.last_pair_address = pair_address.map(str::to_owned);
         }
         "rpc_error" => metrics.rpc_errors += 1,
+        "invalid_response" => metrics.invalid_responses += 1,
         _ => {}
     }
     metrics.last_lookup_unix_secs = Some(
