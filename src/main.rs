@@ -17,7 +17,7 @@ use opportunity::candidate_from_transaction;
 use pool::{
     decode_decimals, decode_pair_address, decode_reserves, decode_token_address, encode_decimals,
     encode_get_pair, encode_get_reserves, encode_token0, encode_token1, eth_call_request,
-    PoolSnapshot, V2_VENUES, UNISWAP_V2_FACTORY,
+    PoolSnapshot, SUSHISWAP_V2_FACTORY, V2_VENUES, UNISWAP_V2_FACTORY,
 };
 use serde_json::{json, Value};
 use std::{collections::HashMap, sync::Arc};
@@ -198,8 +198,6 @@ async fn discover_candidate_pools(
                 state,
                 PoolSnapshot {
                     transaction_hash: transaction_hash.to_owned(),
-                    venue: "Uniswap V2".to_owned(),
-                    factory_address: UNISWAP_V2_FACTORY.to_owned(),
                     token_in: token_in.clone(),
                     token_out: token_out.clone(),
                     pair_address,
