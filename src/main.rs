@@ -8,7 +8,8 @@ mod transaction;
 mod v3_pool;
 
 use api::{
-    record_opportunity, record_pool, record_transaction, record_v3_pool, serve, set_connected,
+    record_opportunity, record_pool, record_transaction, record_v2_venue_lookup, record_v3_pool,
+    serve, set_connected,
     AppState, DashboardSnapshot, HistoryStore,
 };
 use futures_util::{SinkExt, StreamExt};
@@ -122,9 +123,17 @@ async fn discover_candidate_pools(
         let calldata = encode_get_pair(token_in, token_out)
             .ok_or_else(|| std::io::Error::other("invalid token address in swap path"))?;
         for (venue, factory_address) in V2_VENUES {
-            let result = eth_call(&mut socket, request_id, factory_address, &calldata).await?;
+            record_v2_venue_lookup(state, venue, factory_address, "attempt", None).await;
+            let result = match eth_call(&mut socket, request_id, factory_address, &calldata).await {
+                Ok(result) => result,
+                Err(error) => {
+                    record_v2_venue_lookup(state, venue, factory_address, "rpc_error", None).await;
+                    return Err(error);
+                }
+            };
             request_id += 1;
             let Some(pair_address) = decode_pair_address(&result).flatten() else {
+                record_v2_venue_lookup(state, venue, factory_address, "no_pair", None).await;
                 tracing::debug!(
                     transaction_hash,
                     venue,
@@ -185,6 +194,7 @@ async fn discover_candidate_pools(
             else {
                 continue;
             };
+            record_v2_venue_lookup(state, venue, factory_address, "pair_verified", Some(&pair_address)).await;
             tracing::info!(
                 transaction_hash,
                 venue,
