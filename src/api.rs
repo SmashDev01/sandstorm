@@ -642,6 +642,8 @@ struct CrossProtocolCompareResponse {
     v2: CrossProtocolV2Quote,
     v3_quotes: Vec<CrossProtocolV3Quote>,
     best_v3_index: Option<usize>,
+    best_gross_output_venue: String,
+    best_gross_output_amount: String,
     comparison: &'static str,
 }
 
@@ -750,6 +752,7 @@ async fn compare_cross_protocol(
     let mut seen_fees = std::collections::BTreeSet::new();
     v3_pools.retain(|pool| seen_fees.insert(pool.fee_tier));
     v3_pools.truncate(8);
+    drop(snapshot);
 
     let mut v3_quotes = Vec::with_capacity(v3_pools.len());
     if !v3_pools.is_empty() {
@@ -887,6 +890,21 @@ async fn compare_cross_protocol(
         .max_by_key(|(_, amount)| *amount)
         .map(|(index, _)| index);
 
+    let mut best_gross_output_venue = "uniswap_v2".to_owned();
+    let mut best_gross_output_amount = v2_amount_out;
+    for quote in &v3_quotes {
+        if let Some(amount) = quote
+            .amount_out
+            .as_ref()
+            .and_then(|value| value.parse::<u128>().ok())
+        {
+            if amount > best_gross_output_amount {
+                best_gross_output_amount = amount;
+                best_gross_output_venue = format!("uniswap_v3_fee_{}", quote.fee_tier);
+            }
+        }
+    }
+
     Ok(Json(CrossProtocolCompareResponse {
         token_in: request.token_in,
         token_out: request.token_out,
@@ -894,6 +912,8 @@ async fn compare_cross_protocol(
         v2,
         v3_quotes,
         best_v3_index,
+        best_gross_output_venue,
+        best_gross_output_amount: best_gross_output_amount.to_string(),
         comparison: "gross_output_only_same_raw_token_units_excludes_gas_costs_price_impact_between_quotes_and_execution_risk",
     }))
 }
@@ -1395,6 +1415,8 @@ mod tests {
         assert_eq!(response.v2.amount_out, "1813");
         assert!(response.v3_quotes.is_empty());
         assert_eq!(response.best_v3_index, None);
+        assert_eq!(response.best_gross_output_venue, "uniswap_v2");
+        assert_eq!(response.best_gross_output_amount, "1813");
     }
 
     #[tokio::test]
