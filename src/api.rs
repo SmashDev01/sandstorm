@@ -342,7 +342,7 @@ async fn history(
             "History storage lock unavailable".to_owned(),
         )
     })?;
-    let events = guard.recent(500).map_err(|error| {
+    let events = guard.recent(5000).map_err(|error| {
         (
             StatusCode::INTERNAL_SERVER_ERROR,
             format!("Could not read history: {error}"),
@@ -350,7 +350,7 @@ async fn history(
     })?;
     Ok(Json(serde_json::json!({
         "enabled": true, "count": events.len(), "events": events,
-        "note": "Observed pool snapshots only; this is not a reconstructed historical backtest."
+        "note": "Exports up to the latest 5000 observed events. This is not a reconstructed historical backtest."
     })))
 }
 
