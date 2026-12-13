@@ -73,10 +73,13 @@ pub fn estimate_v2_round_trip(
         input.second_fee_bps,
     )
     .ok_or("second pool has invalid reserves, fee, or arithmetic overflow")?;
-    let padded_gas = input
+    let padded_numerator = input
         .gas_cost_start_token
         .checked_mul(10_000 + u128::from(input.safety_margin_bps))
-        .ok_or("padded gas-cost arithmetic overflow")?
+        .ok_or("padded gas-cost arithmetic overflow")?;
+    let padded_gas = padded_numerator
+        .checked_add(9_999)
+        .ok_or("padded gas-cost rounding overflow")?
         / 10_000;
     let total_cost = input
         .amount_in
@@ -150,6 +153,15 @@ mod tests {
         let mut request = input();
         request.second_fee_bps = 10_000;
         assert!(estimate_v2_round_trip(&request).is_err());
+    }
+
+    #[test]
+    fn rounds_fractional_safety_margin_up_to_avoid_understating_gas() {
+        let mut request = input();
+        request.gas_cost_start_token = 1;
+        request.safety_margin_bps = 1;
+        let result = estimate_v2_round_trip(&request).unwrap();
+        assert_eq!(result.padded_gas_cost, "2");
     }
 
     #[test]
