@@ -93,7 +93,7 @@ pub fn decode_liquidity(result: &str) -> Option<String> {
     let raw = result.strip_prefix("0x")?;
     if raw.len() != 64
         || !raw.bytes().all(|byte| byte.is_ascii_hexdigit())
-        || raw[..32].bytes().any(|byte| *byte != b'0')
+        || raw[..32].bytes().any(|byte| byte != b'0')
     {
         return None;
     }
