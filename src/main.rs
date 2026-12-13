@@ -4,7 +4,7 @@ mod metrics;
 mod opportunity;
 pub mod pool;
 mod quote;
-mod simulator;
+pub mod simulator;
 mod transaction;
 mod v3_pool;
 
