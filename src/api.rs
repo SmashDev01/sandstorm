@@ -1383,6 +1383,12 @@ struct CrossVenueCycle {
     gross_profit: Option<String>,
     profitable_before_gas: Option<bool>,
     v3_gas_estimate: Option<String>,
+    estimated_gas_units: Option<String>,
+    gas_cost_eth_wei: Option<String>,
+    gas_cost_start_token: Option<String>,
+    net_profit_start_token: Option<String>,
+    profitable_after_gas: Option<bool>,
+    gas_conversion_error: Option<String>,
     error: Option<String>,
 }
 
@@ -1459,6 +1465,49 @@ where
             _ => {}
         }
     }
+}
+
+async fn rpc_gas_price<S>(
+    socket: &mut WebSocketStream<S>,
+    request_id: u64,
+) -> Result<u128, String>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    let request = serde_json::json!({
+        "jsonrpc": "2.0",
+        "id": request_id,
+        "method": "eth_gasPrice",
+        "params": []
+    });
+    socket.send(Message::Text(request.to_string().into())).await
+        .map_err(|error| format!("gas-price request failed: {error}"))?;
+    loop {
+        let message = socket.next().await
+            .ok_or_else(|| "RPC closed before gas-price response".to_owned())?
+            .map_err(|error| format!("gas-price response failed: {error}"))?;
+        match message {
+            Message::Text(text) => {
+                let response: serde_json::Value = serde_json::from_str(&text)
+                    .map_err(|error| format!("invalid gas-price JSON: {error}"))?;
+                if response.get("id").and_then(serde_json::Value::as_u64) != Some(request_id) {
+                    continue;
+                }
+                let raw = response.get("result").and_then(serde_json::Value::as_str)
+                    .ok_or_else(|| "eth_gasPrice returned no result".to_owned())?;
+                return u128::from_str_radix(raw.strip_prefix("0x").unwrap_or(raw), 16)
+                    .map_err(|_| "eth_gasPrice exceeded supported range".to_owned());
+            }
+            Message::Ping(payload) => socket.send(Message::Pong(payload)).await
+                .map_err(|error| format!("gas-price pong failed: {error}"))?,
+            Message::Close(_) => return Err("RPC closed during gas-price request".to_owned()),
+            _ => {}
+        }
+    }
+}
+
+fn signed_amount_difference(lhs: u128, rhs: u128) -> String {
+    if lhs >= rhs { (lhs - rhs).to_string() } else { format!("-{}", rhs - lhs) }
 }
 
 fn signed_profit(returned: u128, amount_in: u128) -> String {
@@ -1684,16 +1733,76 @@ async fn simulate_cross_venue_arbitrage(
         request_id += 1;
     }
 
+    // Convert gas into the route's starting token before reporting any net edge.
+    // QuoterV2 provides an estimate for the V3 leg; 150k gas is budgeted for the V2 leg,
+    // then a 20% safety margin is applied. This remains an estimate, not an execution quote.
+    let gas_price = rpc_gas_price(&mut socket, 9000).await.ok();
+    const WETH: &str = "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2";
+    for (index, cycle) in cycles.iter_mut().enumerate() {
+        let Some(gross_profit) = cycle.gross_profit.as_deref().and_then(|v| v.parse::<i128>().ok()) else {
+            continue;
+        };
+        let Some(v3_gas) = cycle.v3_gas_estimate.as_deref().and_then(|v| v.parse::<u128>().ok()) else {
+            cycle.gas_conversion_error = Some("V3 gas estimate unavailable".to_owned());
+            continue;
+        };
+        let Some(price) = gas_price else {
+            cycle.gas_conversion_error = Some("Network gas price unavailable".to_owned());
+            continue;
+        };
+        let Some(gas_units) = v3_gas.checked_add(150_000) else {
+            cycle.gas_conversion_error = Some("Gas estimate overflow".to_owned());
+            continue;
+        };
+        let Some(raw_gas_cost) = gas_units.checked_mul(price) else {
+            cycle.gas_conversion_error = Some("Gas-cost arithmetic overflow".to_owned());
+            continue;
+        };
+        let Some(padded_gas_wei) = raw_gas_cost.checked_mul(12_000).and_then(|v| v.checked_add(9_999)).map(|v| v / 10_000) else {
+            cycle.gas_conversion_error = Some("Padded gas-cost arithmetic overflow".to_owned());
+            continue;
+        };
+        let gas_cost_token = if request.token_in.eq_ignore_ascii_case(WETH) {
+            Some(padded_gas_wei)
+        } else {
+            let conversion_path = vec![WETH.to_owned(), request.token_in.clone()];
+            let mut converted = None;
+            for fee in [500_u32, 3000, 100, 10000] {
+                if let Ok((amount, _)) = quote_v3_exact_input_rpc(
+                    &mut socket,
+                    9100 + index as u64 + u64::from(fee),
+                    &conversion_path,
+                    fee,
+                    padded_gas_wei,
+                ).await {
+                    converted = Some(amount);
+                    break;
+                }
+            }
+            converted
+        };
+        cycle.estimated_gas_units = Some(gas_units.to_string());
+        cycle.gas_cost_eth_wei = Some(padded_gas_wei.to_string());
+        if let Some(cost) = gas_cost_token {
+            cycle.gas_cost_start_token = Some(cost.to_string());
+            let net = if gross_profit >= 0 {
+                (gross_profit as u128).checked_sub(cost).map(|v| v.to_string())
+                    .unwrap_or_else(|| format!("-{}", cost - gross_profit as u128))
+            } else {
+                format!("-{}", gross_profit.unsigned_abs().saturating_add(cost))
+            };
+            cycle.profitable_after_gas = net.parse::<i128>().ok().is_some_and(|value| value > 0);
+            cycle.net_profit_start_token = Some(net);
+        } else {
+            cycle.gas_conversion_error = Some("Could not quote WETH gas cost into the starting token".to_owned());
+        }
+    }
+
     let best_gross_return_index = cycles
         .iter()
         .enumerate()
         .filter_map(|(index, cycle)| {
-            cycle
-                .amount_returned
-                .as_ref()?
-                .parse::<u128>()
-                .ok()
-                .map(|amount| (index, amount))
+            cycle.amount_returned.as_ref()?.parse::<u128>().ok().map(|amount| (index, amount))
         })
         .max_by_key(|(_, amount)| *amount)
         .map(|(index, _)| index);
@@ -1707,8 +1816,8 @@ async fn simulate_cross_venue_arbitrage(
         v2_reserve_age_secs: now.saturating_sub(v2_pool.observed_at_unix_secs),
         cycles,
         best_gross_return_index,
-        model: "two_leg_v2_v3_round_trip_gross_simulation",
-        limitations: "Gross token return only; excludes all gas costs, V2 execution gas, price impact between legs, slippage, token taxes, MEV competition, and execution risk. No transaction is signed or sent.",
+        model: "two_leg_v2_v3_round_trip_net_estimate",
+        limitations: "Read-only estimate using fresh V2 reserves and QuoterV2 quotes. Gas includes QuoterV2 V3-leg estimate plus a 150,000 gas V2-leg allowance and 20% margin; gas is priced at eth_gasPrice and converted from WETH to the starting token where a fresh V3 quote is available. Excludes block-ordering changes, exact router calldata, token taxes, MEV competition, and execution risk. No transaction is signed or sent.",
     }))
 }
 
