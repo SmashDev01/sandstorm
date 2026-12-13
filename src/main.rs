@@ -15,8 +15,7 @@ use opportunity::candidate_from_transaction;
 use pool::{
     decode_decimals, decode_pair_address, decode_reserves, decode_token_address, encode_decimals,
     encode_get_pair, encode_get_reserves, encode_token0, encode_token1, eth_call_request,
-    PoolSnapshot,
-    UNISWAP_V2_FACTORY,
+    PoolSnapshot, UNISWAP_V2_FACTORY,
 };
 use serde_json::{json, Value};
 use std::{collections::HashMap, sync::Arc};
@@ -120,25 +119,15 @@ async fn discover_candidate_pools(
         let Some(token1) = decode_token_address(&token1_call) else {
             continue;
         };
-        let token0_decimals = eth_call(
-            &mut socket,
-            request_id,
-            &token0,
-            &encode_decimals(),
-        )
-        .await
-        .ok()
-        .and_then(|result| decode_decimals(&result));
+        let token0_decimals = eth_call(&mut socket, request_id, &token0, &encode_decimals())
+            .await
+            .ok()
+            .and_then(|result| decode_decimals(&result));
         request_id += 1;
-        let token1_decimals = eth_call(
-            &mut socket,
-            request_id,
-            &token1,
-            &encode_decimals(),
-        )
-        .await
-        .ok()
-        .and_then(|result| decode_decimals(&result));
+        let token1_decimals = eth_call(&mut socket, request_id, &token1, &encode_decimals())
+            .await
+            .ok()
+            .and_then(|result| decode_decimals(&result));
         request_id += 1;
         let reserves_call = eth_call(
             &mut socket,
