@@ -338,7 +338,11 @@ async fn compare_v3(
             "fee_routes must contain between 1 and 8 candidate routes".to_owned(),
         ));
     }
-    if request.fee_routes.iter().any(|fees| fees.len() != request.token_path.len().saturating_sub(1)) {
+    if request
+        .fee_routes
+        .iter()
+        .any(|fees| fees.len() != request.token_path.len().saturating_sub(1))
+    {
         return Err((
             StatusCode::BAD_REQUEST,
             "Each fee route must contain exactly one fee tier per hop".to_owned(),
@@ -403,9 +407,7 @@ async fn compare_v3(
                                 format!("Invalid RPC JSON: {error}"),
                             )
                         })?;
-                    if response.get("id").and_then(serde_json::Value::as_u64)
-                        != Some(request_id)
-                    {
+                    if response.get("id").and_then(serde_json::Value::as_u64) != Some(request_id) {
                         continue;
                     }
                     if let Some(error) = response.get("error") {
@@ -418,9 +420,7 @@ async fn compare_v3(
                     } else if let Some(result) =
                         response.get("result").and_then(serde_json::Value::as_str)
                     {
-                        if let Some((amount_out, gas_estimate)) =
-                            decode_quote_exact_input(result)
-                        {
+                        if let Some((amount_out, gas_estimate)) = decode_quote_exact_input(result) {
                             routes.push(V3ComparedRoute {
                                 fee_tiers: fees.clone(),
                                 amount_out: Some(amount_out),
@@ -465,7 +465,12 @@ async fn compare_v3(
         .iter()
         .enumerate()
         .filter_map(|(index, route)| {
-            route.amount_out.as_ref()?.parse::<u128>().ok().map(|amount| (index, amount))
+            route
+                .amount_out
+                .as_ref()?
+                .parse::<u128>()
+                .ok()
+                .map(|amount| (index, amount))
         })
         .max_by_key(|(_, amount)| *amount)
         .map(|(index, _)| index);
