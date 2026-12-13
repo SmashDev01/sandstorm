@@ -1,7 +1,12 @@
 use crate::{
-    opportunity::OpportunityCandidate, pool::PoolSnapshot, quote::constant_product_amount_out,
+    opportunity::OpportunityCandidate,
     pool::eth_call_request,
-    v3_pool::{decode_quote_exact_input, encode_quote_exact_input, V3PoolSnapshot, UNISWAP_V3_QUOTER_V2},
+    pool::PoolSnapshot,
+    quote::constant_product_amount_out,
+    v3_pool::{
+        decode_quote_exact_input, encode_quote_exact_input, V3PoolSnapshot,
+        UNISWAP_V3_QUOTER_V2,
+    },
 };
 use axum::{
     extract::State,
@@ -9,11 +14,11 @@ use axum::{
     routing::{get, post},
     Json, Router,
 };
-use serde::{Deserialize, Serialize};
 use futures_util::{SinkExt, StreamExt};
+use serde::{Deserialize, Serialize};
 use std::sync::Arc;
-use tokio_tungstenite::{connect_async, tungstenite::Message};
 use tokio::sync::RwLock;
+use tokio_tungstenite::{connect_async, tungstenite::Message};
 use tower_http::services::ServeDir;
 
 #[derive(Clone)]
@@ -170,33 +175,83 @@ struct V3QuoteResponse {
 async fn quote_v3(
     Json(request): Json<V3QuoteRequest>,
 ) -> Result<Json<V3QuoteResponse>, (StatusCode, String)> {
-    let calldata = encode_quote_exact_input(&request.token_path, &request.fee_tiers, &request.amount_in)
-        .ok_or((StatusCode::BAD_REQUEST, "Invalid V3 route, fee tier, or amount_in (expected a u128 integer string)".to_owned()))?;
-    let endpoint = std::env::var("ETH_WS_URL").ok().filter(|value| !value.trim().is_empty())
-        .ok_or((StatusCode::SERVICE_UNAVAILABLE, "ETH_WS_URL is not configured".to_owned()))?;
-    let (mut socket, _) = connect_async(&endpoint).await
-        .map_err(|error| (StatusCode::BAD_GATEWAY, format!("RPC WebSocket connection failed: {error}")))?;
+    let calldata =
+        encode_quote_exact_input(&request.token_path, &request.fee_tiers, &request.amount_in)
+            .ok_or((
+                StatusCode::BAD_REQUEST,
+                "Invalid V3 route, fee tier, or amount_in (expected a u128 integer string)"
+                    .to_owned(),
+            ))?;
+    let endpoint = std::env::var("ETH_WS_URL")
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+        .ok_or((
+            StatusCode::SERVICE_UNAVAILABLE,
+            "ETH_WS_URL is not configured".to_owned(),
+        ))?;
+    let (mut socket, _) = connect_async(&endpoint).await.map_err(|error| {
+        (
+            StatusCode::BAD_GATEWAY,
+            format!("RPC WebSocket connection failed: {error}"),
+        )
+    })?;
     let request_id = 73_u64;
-    let rpc_request = eth_call_request(request_id, UNISWAP_V3_QUOTER_V2, &calldata)
-        .ok_or((StatusCode::BAD_REQUEST, "Could not construct QuoterV2 eth_call".to_owned()))?;
-    socket.send(Message::Text(rpc_request.to_string().into())).await
-        .map_err(|error| (StatusCode::BAD_GATEWAY, format!("RPC request failed: {error}")))?;
+    let rpc_request = eth_call_request(request_id, UNISWAP_V3_QUOTER_V2, &calldata).ok_or((
+        StatusCode::BAD_REQUEST,
+        "Could not construct QuoterV2 eth_call".to_owned(),
+    ))?;
+    socket
+        .send(Message::Text(rpc_request.to_string().into()))
+        .await
+        .map_err(|error| {
+            (
+                StatusCode::BAD_GATEWAY,
+                format!("RPC request failed: {error}"),
+            )
+        })?;
     loop {
-        let message = socket.next().await
-            .ok_or((StatusCode::BAD_GATEWAY, "RPC WebSocket closed before quote response".to_owned()))?
-            .map_err(|error| (StatusCode::BAD_GATEWAY, format!("RPC response failed: {error}")))?;
+        let message = socket
+            .next()
+            .await
+            .ok_or((
+                StatusCode::BAD_GATEWAY,
+                "RPC WebSocket closed before quote response".to_owned(),
+            ))?
+            .map_err(|error| {
+                (
+                    StatusCode::BAD_GATEWAY,
+                    format!("RPC response failed: {error}"),
+                )
+            })?;
         match message {
             Message::Text(text) => {
-                let response: serde_json::Value = serde_json::from_str(&text)
-                    .map_err(|error| (StatusCode::BAD_GATEWAY, format!("Invalid RPC JSON: {error}")))?;
-                if response.get("id").and_then(serde_json::Value::as_u64) != Some(request_id) { continue; }
-                if let Some(error) = response.get("error") {
-                    return Err((StatusCode::UNPROCESSABLE_ENTITY, format!("QuoterV2 could not quote this route: {error}")));
+                let response: serde_json::Value =
+                    serde_json::from_str(&text).map_err(|error| {
+                        (
+                            StatusCode::BAD_GATEWAY,
+                            format!("Invalid RPC JSON: {error}"),
+                        )
+                    })?;
+                if response.get("id").and_then(serde_json::Value::as_u64) != Some(request_id) {
+                    continue;
                 }
-                let result = response.get("result").and_then(serde_json::Value::as_str)
-                    .ok_or((StatusCode::BAD_GATEWAY, "RPC quote response has no result".to_owned()))?;
-                let (amount_out, gas_estimate) = decode_quote_exact_input(result)
-                    .ok_or((StatusCode::BAD_GATEWAY, "QuoterV2 returned malformed quote data".to_owned()))?;
+                if let Some(error) = response.get("error") {
+                    return Err((
+                        StatusCode::UNPROCESSABLE_ENTITY,
+                        format!("QuoterV2 could not quote this route: {error}"),
+                    ));
+                }
+                let result = response
+                    .get("result")
+                    .and_then(serde_json::Value::as_str)
+                    .ok_or((
+                        StatusCode::BAD_GATEWAY,
+                        "RPC quote response has no result".to_owned(),
+                    ))?;
+                let (amount_out, gas_estimate) = decode_quote_exact_input(result).ok_or((
+                    StatusCode::BAD_GATEWAY,
+                    "QuoterV2 returned malformed quote data".to_owned(),
+                ))?;
                 return Ok(Json(V3QuoteResponse {
                     amount_out,
                     gas_estimate,
@@ -206,10 +261,19 @@ async fn quote_v3(
                 }));
             }
             Message::Ping(payload) => {
-                socket.send(Message::Pong(payload)).await
-                    .map_err(|error| (StatusCode::BAD_GATEWAY, format!("RPC pong failed: {error}")))?;
+                socket.send(Message::Pong(payload)).await.map_err(|error| {
+                    (
+                        StatusCode::BAD_GATEWAY,
+                        format!("RPC pong failed: {error}"),
+                    )
+                })?;
             }
-            Message::Close(_) => return Err((StatusCode::BAD_GATEWAY, "RPC WebSocket closed before quote response".to_owned())),
+            Message::Close(_) => {
+                return Err((
+                    StatusCode::BAD_GATEWAY,
+                    "RPC WebSocket closed before quote response".to_owned(),
+                ))
+            }
             _ => {}
         }
     }
