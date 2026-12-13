@@ -649,16 +649,27 @@ async fn compare_cross_protocol(
     State(state): State<AppState>,
     Json(request): Json<CrossProtocolCompareRequest>,
 ) -> Result<Json<CrossProtocolCompareResponse>, (StatusCode, String)> {
-    let amount_in = request.amount_in.parse::<u128>().map_err(|_| (
-        StatusCode::BAD_REQUEST,
-        "amount_in must be a positive integer string".to_owned(),
-    ))?;
+    let amount_in = request
+        .amount_in
+        .parse::<u128>()
+        .map_err(|_| {
+            (
+                StatusCode::BAD_REQUEST,
+                "amount_in must be a positive integer string".to_owned(),
+            )
+        })?;
     if amount_in == 0 || request.v2_fee_bps >= 10_000 {
-        return Err((StatusCode::BAD_REQUEST, "amount_in must be positive and v2_fee_bps must be below 10000".to_owned()));
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "amount_in must be positive and v2_fee_bps must be below 10000".to_owned(),
+        ));
     }
     let route = vec![request.token_in.clone(), request.token_out.clone()];
     if encode_quote_exact_input(&route, &[3000], &request.amount_in).is_none() {
-        return Err((StatusCode::BAD_REQUEST, "token_in and token_out must be valid distinct EVM addresses and amount_in must fit u128".to_owned()));
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "token_in and token_out must be valid distinct EVM addresses and amount_in must fit u128".to_owned(),
+        ));
     }
 
     let snapshot = state.dashboard.read().await;
@@ -667,27 +678,55 @@ async fn compare_cross_protocol(
         .unwrap_or_default()
         .as_secs();
 
-    let v2_pool = snapshot.pools.iter()
+    let v2_pool = snapshot
+        .pools
+        .iter()
         .filter(|pool| {
-            (pool.token_in.eq_ignore_ascii_case(&request.token_in) && pool.token_out.eq_ignore_ascii_case(&request.token_out))
-            || (pool.token_in.eq_ignore_ascii_case(&request.token_out) && pool.token_out.eq_ignore_ascii_case(&request.token_in))
+            (pool.token_in.eq_ignore_ascii_case(&request.token_in)
+                && pool.token_out.eq_ignore_ascii_case(&request.token_out))
+                || (pool.token_in.eq_ignore_ascii_case(&request.token_out)
+                    && pool.token_out.eq_ignore_ascii_case(&request.token_in))
         })
-        .filter(|pool| now.saturating_sub(pool.observed_at_unix_secs) <= MAX_POOL_RESERVE_AGE_SECS)
+        .filter(|pool| {
+            now.saturating_sub(pool.observed_at_unix_secs) <= MAX_POOL_RESERVE_AGE_SECS
+        })
         .max_by_key(|pool| pool.observed_at_unix_secs)
         .cloned()
-        .ok_or((StatusCode::NOT_FOUND, "No fresh discovered V2 pool for this token pair (maximum reserve age: 120 seconds)".to_owned()))?;
+        .ok_or((
+            StatusCode::NOT_FOUND,
+            "No fresh discovered V2 pool for this token pair (maximum reserve age: 120 seconds)"
+                .to_owned(),
+        ))?;
 
-    let reserve0 = v2_pool.reserve0.parse::<u128>().map_err(|_| (StatusCode::BAD_GATEWAY, "Stored V2 reserve0 is invalid".to_owned()))?;
-    let reserve1 = v2_pool.reserve1.parse::<u128>().map_err(|_| (StatusCode::BAD_GATEWAY, "Stored V2 reserve1 is invalid".to_owned()))?;
-    let (reserve_in, reserve_out) = if request.token_in.eq_ignore_ascii_case(&v2_pool.token0) {
-        (reserve0, reserve1)
-    } else if request.token_out.eq_ignore_ascii_case(&v2_pool.token0) {
-        (reserve1, reserve0)
-    } else {
-        return Err((StatusCode::BAD_GATEWAY, "Stored V2 pool token orientation is inconsistent".to_owned()));
-    };
-    let v2_amount_out = constant_product_amount_out(amount_in, reserve_in, reserve_out, request.v2_fee_bps)
-        .ok_or((StatusCode::BAD_REQUEST, "V2 quote inputs are invalid or arithmetic overflowed".to_owned()))?;
+    let reserve0 = v2_pool.reserve0.parse::<u128>().map_err(|_| {
+        (
+            StatusCode::BAD_GATEWAY,
+            "Stored V2 reserve0 is invalid".to_owned(),
+        )
+    })?;
+    let reserve1 = v2_pool.reserve1.parse::<u128>().map_err(|_| {
+        (
+            StatusCode::BAD_GATEWAY,
+            "Stored V2 reserve1 is invalid".to_owned(),
+        )
+    })?;
+    let (reserve_in, reserve_out) =
+        if request.token_in.eq_ignore_ascii_case(&v2_pool.token0) {
+            (reserve0, reserve1)
+        } else if request.token_out.eq_ignore_ascii_case(&v2_pool.token0) {
+            (reserve1, reserve0)
+        } else {
+            return Err((
+                StatusCode::BAD_GATEWAY,
+                "Stored V2 pool token orientation is inconsistent".to_owned(),
+            ));
+        };
+    let v2_amount_out =
+        constant_product_amount_out(amount_in, reserve_in, reserve_out, request.v2_fee_bps)
+            .ok_or((
+                StatusCode::BAD_REQUEST,
+                "V2 quote inputs are invalid or arithmetic overflowed".to_owned(),
+            ))?;
     let v2 = CrossProtocolV2Quote {
         pool_address: v2_pool.pair_address.clone(),
         amount_out: v2_amount_out.to_string(),
@@ -696,11 +735,15 @@ async fn compare_cross_protocol(
         model: "uniswap_v2_constant_product_live_reserves_estimate",
     };
 
-    let mut v3_pools: Vec<V3PoolSnapshot> = snapshot.v3_pools.iter()
+    let mut v3_pools: Vec<V3PoolSnapshot> = snapshot
+        .v3_pools
+        .iter()
         .filter(|pool| {
-            ((pool.token0.eq_ignore_ascii_case(&request.token_in) && pool.token1.eq_ignore_ascii_case(&request.token_out))
-            || (pool.token1.eq_ignore_ascii_case(&request.token_in) && pool.token0.eq_ignore_ascii_case(&request.token_out)))
-            && now.saturating_sub(pool.observed_at_unix_secs) <= MAX_POOL_RESERVE_AGE_SECS
+            ((pool.token0.eq_ignore_ascii_case(&request.token_in)
+                && pool.token1.eq_ignore_ascii_case(&request.token_out))
+                || (pool.token1.eq_ignore_ascii_case(&request.token_in)
+                    && pool.token0.eq_ignore_ascii_case(&request.token_out)))
+                && now.saturating_sub(pool.observed_at_unix_secs) <= MAX_POOL_RESERVE_AGE_SECS
         })
         .cloned()
         .collect();
@@ -711,66 +754,140 @@ async fn compare_cross_protocol(
 
     let mut v3_quotes = Vec::with_capacity(v3_pools.len());
     if !v3_pools.is_empty() {
-        let endpoint = std::env::var("ETH_WS_URL").ok().filter(|value| !value.trim().is_empty())
-            .ok_or((StatusCode::SERVICE_UNAVAILABLE, "ETH_WS_URL is not configured".to_owned()))?;
-        let (mut socket, _) = connect_async(&endpoint).await.map_err(|error| (
-            StatusCode::BAD_GATEWAY, format!("RPC WebSocket connection failed: {error}")
-        ))?;
+        let endpoint = std::env::var("ETH_WS_URL")
+            .ok()
+            .filter(|value| !value.trim().is_empty())
+            .ok_or((
+                StatusCode::SERVICE_UNAVAILABLE,
+                "ETH_WS_URL is not configured".to_owned(),
+            ))?;
+        let (mut socket, _) = connect_async(&endpoint).await.map_err(|error| {
+            (
+                StatusCode::BAD_GATEWAY,
+                format!("RPC WebSocket connection failed: {error}"),
+            )
+        })?;
         for (index, pool) in v3_pools.iter().enumerate() {
             let calldata = encode_quote_exact_input(&route, &[pool.fee_tier], &request.amount_in)
-                .ok_or((StatusCode::BAD_REQUEST, "Could not encode discovered V3 route".to_owned()))?;
+                .ok_or((
+                    StatusCode::BAD_REQUEST,
+                    "Could not encode discovered V3 route".to_owned(),
+                ))?;
             let request_id = 2000_u64 + index as u64;
             let rpc_request = eth_call_request(request_id, UNISWAP_V3_QUOTER_V2, &calldata)
-                .ok_or((StatusCode::BAD_REQUEST, "Could not construct QuoterV2 eth_call".to_owned()))?;
-            socket.send(Message::Text(rpc_request.to_string().into())).await.map_err(|error| (
-                StatusCode::BAD_GATEWAY, format!("RPC request failed: {error}")
-            ))?;
+                .ok_or((
+                    StatusCode::BAD_REQUEST,
+                    "Could not construct QuoterV2 eth_call".to_owned(),
+                ))?;
+            socket
+                .send(Message::Text(rpc_request.to_string().into()))
+                .await
+                .map_err(|error| {
+                    (
+                        StatusCode::BAD_GATEWAY,
+                        format!("RPC request failed: {error}"),
+                    )
+                })?;
             loop {
-                let message = socket.next().await.ok_or((StatusCode::BAD_GATEWAY, "RPC WebSocket closed before comparison completed".to_owned()))?
-                    .map_err(|error| (StatusCode::BAD_GATEWAY, format!("RPC response failed: {error}")))?;
+                let message = socket
+                    .next()
+                    .await
+                    .ok_or((
+                        StatusCode::BAD_GATEWAY,
+                        "RPC WebSocket closed before comparison completed".to_owned(),
+                    ))?
+                    .map_err(|error| {
+                        (
+                            StatusCode::BAD_GATEWAY,
+                            format!("RPC response failed: {error}"),
+                        )
+                    })?;
                 match message {
                     Message::Text(text) => {
-                        let response: serde_json::Value = serde_json::from_str(&text).map_err(|error| (
-                            StatusCode::BAD_GATEWAY, format!("Invalid RPC JSON: {error}")
-                        ))?;
-                        if response.get("id").and_then(serde_json::Value::as_u64) != Some(request_id) { continue; }
+                        let response: serde_json::Value =
+                            serde_json::from_str(&text).map_err(|error| {
+                                (
+                                    StatusCode::BAD_GATEWAY,
+                                    format!("Invalid RPC JSON: {error}"),
+                                )
+                            })?;
+                        if response.get("id").and_then(serde_json::Value::as_u64)
+                            != Some(request_id)
+                        {
+                            continue;
+                        }
                         if let Some(error) = response.get("error") {
                             v3_quotes.push(CrossProtocolV3Quote {
-                                pool_address: pool.pool_address.clone(), fee_tier: pool.fee_tier,
-                                amount_out: None, gas_estimate: None, error: Some(error.to_string()),
+                                pool_address: pool.pool_address.clone(),
+                                fee_tier: pool.fee_tier,
+                                amount_out: None,
+                                gas_estimate: None,
+                                error: Some(error.to_string()),
                             });
-                        } else if let Some(result) = response.get("result").and_then(serde_json::Value::as_str) {
-                            if let Some((amount_out, gas_estimate)) = decode_quote_exact_input(result) {
+                        } else if let Some(result) =
+                            response.get("result").and_then(serde_json::Value::as_str)
+                        {
+                            if let Some((amount_out, gas_estimate)) =
+                                decode_quote_exact_input(result)
+                            {
                                 v3_quotes.push(CrossProtocolV3Quote {
-                                    pool_address: pool.pool_address.clone(), fee_tier: pool.fee_tier,
-                                    amount_out: Some(amount_out), gas_estimate: Some(gas_estimate), error: None,
+                                    pool_address: pool.pool_address.clone(),
+                                    fee_tier: pool.fee_tier,
+                                    amount_out: Some(amount_out),
+                                    gas_estimate: Some(gas_estimate),
+                                    error: None,
                                 });
                             } else {
                                 v3_quotes.push(CrossProtocolV3Quote {
-                                    pool_address: pool.pool_address.clone(), fee_tier: pool.fee_tier,
-                                    amount_out: None, gas_estimate: None, error: Some("Malformed QuoterV2 response".to_owned()),
+                                    pool_address: pool.pool_address.clone(),
+                                    fee_tier: pool.fee_tier,
+                                    amount_out: None,
+                                    gas_estimate: None,
+                                    error: Some("Malformed QuoterV2 response".to_owned()),
                                 });
                             }
                         } else {
                             v3_quotes.push(CrossProtocolV3Quote {
-                                pool_address: pool.pool_address.clone(), fee_tier: pool.fee_tier,
-                                amount_out: None, gas_estimate: None, error: Some("RPC response has no result".to_owned()),
+                                pool_address: pool.pool_address.clone(),
+                                fee_tier: pool.fee_tier,
+                                amount_out: None,
+                                gas_estimate: None,
+                                error: Some("RPC response has no result".to_owned()),
                             });
                         }
                         break;
                     }
-                    Message::Ping(payload) => socket.send(Message::Pong(payload)).await.map_err(|error| (
-                        StatusCode::BAD_GATEWAY, format!("RPC pong failed: {error}")
-                    ))?,
-                    Message::Close(_) => return Err((StatusCode::BAD_GATEWAY, "RPC WebSocket closed before comparison completed".to_owned())),
+                    Message::Ping(payload) => {
+                        socket
+                            .send(Message::Pong(payload))
+                            .await
+                            .map_err(|error| {
+                                (StatusCode::BAD_GATEWAY, format!("RPC pong failed: {error}"))
+                            })?
+                    }
+                    Message::Close(_) => {
+                        return Err((
+                            StatusCode::BAD_GATEWAY,
+                            "RPC WebSocket closed before comparison completed".to_owned(),
+                        ))
+                    }
                     _ => {}
                 }
             }
         }
     }
 
-    let best_v3_index = v3_quotes.iter().enumerate()
-        .filter_map(|(index, quote)| quote.amount_out.as_ref()?.parse::<u128>().ok().map(|amount| (index, amount)))
+    let best_v3_index = v3_quotes
+        .iter()
+        .enumerate()
+        .filter_map(|(index, quote)| {
+            quote
+                .amount_out
+                .as_ref()?
+                .parse::<u128>()
+                .ok()
+                .map(|amount| (index, amount))
+        })
         .max_by_key(|(_, amount)| *amount)
         .map(|(index, _)| index);
 
