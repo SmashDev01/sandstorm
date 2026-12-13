@@ -13,8 +13,9 @@ use futures_util::{SinkExt, StreamExt};
 use metrics::{summary_interval, PendingMetrics};
 use opportunity::candidate_from_transaction;
 use pool::{
-    decode_pair_address, decode_reserves, decode_token_address, encode_get_pair,
-    encode_get_reserves, encode_token0, encode_token1, eth_call_request, PoolSnapshot,
+    decode_decimals, decode_pair_address, decode_reserves, decode_token_address, encode_decimals,
+    encode_get_pair, encode_get_reserves, encode_token0, encode_token1, eth_call_request,
+    PoolSnapshot,
     UNISWAP_V2_FACTORY,
 };
 use serde_json::{json, Value};
@@ -113,6 +114,32 @@ async fn discover_candidate_pools(
         let token1_call =
             eth_call(&mut socket, request_id, &pair_address, &encode_token1()).await?;
         request_id += 1;
+        let Some(token0) = decode_token_address(&token0_call) else {
+            continue;
+        };
+        let Some(token1) = decode_token_address(&token1_call) else {
+            continue;
+        };
+        let token0_decimals = eth_call(
+            &mut socket,
+            request_id,
+            &token0,
+            &encode_decimals(),
+        )
+        .await
+        .ok()
+        .and_then(|result| decode_decimals(&result));
+        request_id += 1;
+        let token1_decimals = eth_call(
+            &mut socket,
+            request_id,
+            &token1,
+            &encode_decimals(),
+        )
+        .await
+        .ok()
+        .and_then(|result| decode_decimals(&result));
+        request_id += 1;
         let reserves_call = eth_call(
             &mut socket,
             request_id,
@@ -121,12 +148,6 @@ async fn discover_candidate_pools(
         )
         .await?;
         request_id += 1;
-        let Some(token0) = decode_token_address(&token0_call) else {
-            continue;
-        };
-        let Some(token1) = decode_token_address(&token1_call) else {
-            continue;
-        };
         let pair_matches_path = (token0.eq_ignore_ascii_case(token_in)
             && token1.eq_ignore_ascii_case(token_out))
             || (token0.eq_ignore_ascii_case(token_out) && token1.eq_ignore_ascii_case(token_in));
@@ -151,6 +172,8 @@ async fn discover_candidate_pools(
                 token_out: token_out.clone(),
                 pair_address,
                 token0,
+                token0_decimals,
+                token1_decimals,
                 reserve0: reserve0.to_string(),
                 reserve1: reserve1.to_string(),
                 reserve_timestamp,
@@ -347,7 +370,7 @@ mod observer_tests {
             let (stream, _) = listener.accept().await.unwrap();
             let mut socket = accept_async(stream).await.unwrap();
 
-            for step in 0..4 {
+            for step in 0..6 {
                 let message = socket.next().await.unwrap().unwrap();
                 let request: Value = serde_json::from_str(message.to_text().unwrap()).unwrap();
                 assert_eq!(request["method"], "eth_call");
@@ -364,6 +387,16 @@ mod observer_tests {
                     2 => {
                         assert_eq!(request["params"][0]["to"], provider_pair);
                         format!("0x{}{}", "0".repeat(24), "2".repeat(40))
+                    }
+                    3 => {
+                        assert_eq!(request["params"][0]["to"], token_in);
+                        assert_eq!(request["params"][0]["data"], "0x313ce567");
+                        format!("0x{:064x}", 18_u8)
+                    }
+                    4 => {
+                        assert_eq!(request["params"][0]["to"], token_out);
+                        assert_eq!(request["params"][0]["data"], "0x313ce567");
+                        format!("0x{:064x}", 6_u8)
                     }
                     _ => {
                         assert_eq!(request["params"][0]["to"], provider_pair);
@@ -401,6 +434,8 @@ mod observer_tests {
         assert_eq!(snapshot.pools[0].transaction_hash, transaction_hash);
         assert_eq!(snapshot.pools[0].pair_address, pair_address);
         assert_eq!(snapshot.pools[0].token0, token_in);
+        assert_eq!(snapshot.pools[0].token0_decimals, Some(18));
+        assert_eq!(snapshot.pools[0].token1_decimals, Some(6));
         assert_eq!(snapshot.pools[0].token_in, token_in);
         assert_eq!(snapshot.pools[0].token_out, token_out);
         assert_eq!(snapshot.pools[0].reserve0, "1000");
