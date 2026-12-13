@@ -68,6 +68,7 @@
       <section class="panel compare-panel" id="opportunities">
         <div class="panel-head"><div><div class="panel-kicker">READ-ONLY ROUTE ANALYSIS</div><h2>Cross-venue quote comparison</h2></div><span class="health-badge">SIMULATION ONLY</span></div>
         <p class="compare-intro">Compare a fresh discovered V2 reserve estimate against live Uniswap V3 QuoterV2 routes for the same token pair and input amount.</p>
+        <label class="pair-picker-label">Discovered V2 pair<select id="compare-pair"><option value="">Loading fresh discovered pairs…</option></select></label>
         <form id="compare-form" class="compare-form">
           <label>Token in address<input id="compare-token-in" name="token_in" inputmode="text" autocomplete="off" placeholder="0x…" required pattern="0x[a-fA-F0-9]{40}"></label>
           <label>Token out address<input id="compare-token-out" name="token_out" inputmode="text" autocomplete="off" placeholder="0x…" required pattern="0x[a-fA-F0-9]{40}"></label>
