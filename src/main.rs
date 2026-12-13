@@ -7,8 +7,8 @@ mod transaction;
 mod v3_pool;
 
 use api::{
-    record_opportunity, record_pool, record_transaction, serve, set_connected, AppState,
-    record_v3_pool, DashboardSnapshot,
+    record_opportunity, record_pool, record_transaction, record_v3_pool, serve, set_connected,
+    AppState, DashboardSnapshot,
 };
 use futures_util::{SinkExt, StreamExt};
 use metrics::{summary_interval, PendingMetrics};
@@ -234,7 +234,9 @@ async fn discover_candidate_v3_pools(
             .and_then(|value| decode_decimals(&value));
         request_id += 1;
         let token1_decimals = eth_call(&mut socket, request_id, &token1, &encode_decimals())
-            .await.ok().and_then(|value| decode_decimals(&value));
+            .await
+            .ok()
+            .and_then(|value| decode_decimals(&value));
         request_id += 1;
         let liquidity_result =
             eth_call(&mut socket, request_id, &pool_address, &encode_liquidity()).await?;
@@ -251,19 +253,19 @@ async fn discover_candidate_v3_pools(
         record_v3_pool(
             state,
             V3PoolSnapshot {
-            transaction_hash: transaction_hash.to_owned(),
-            token_in: token_in.clone(),
-            token_out: token_out.clone(),
-            pool_address,
-            token0,
-            token1,
-            token0_decimals,
-            token1_decimals,
-            fee_tier: *fee_tier,
-            sqrt_price_x96,
-            tick,
-            liquidity,
-            observed_at_unix_secs: std::time::SystemTime::now()
+                transaction_hash: transaction_hash.to_owned(),
+                token_in: token_in.clone(),
+                token_out: token_out.clone(),
+                pool_address,
+                token0,
+                token1,
+                token0_decimals,
+                token1_decimals,
+                fee_tier: *fee_tier,
+                sqrt_price_x96,
+                tick,
+                liquidity,
+                observed_at_unix_secs: std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
                     .unwrap_or_default()
                     .as_secs(),
@@ -273,7 +275,6 @@ async fn discover_candidate_v3_pools(
     }
     Ok(())
 }
-
 async fn eth_call<S>(
     socket: &mut WebSocketStream<S>,
     id: u64,
