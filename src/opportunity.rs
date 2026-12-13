@@ -121,13 +121,23 @@ fn decode_v2_swap(
         if chunk[..12].iter().any(|byte| *byte != 0) {
             return None;
         }
-        token_path.push(format!(
+        let address = format!(
             "0x{}",
             chunk[12..]
                 .iter()
                 .map(|byte| format!("{byte:02x}"))
                 .collect::<String>()
-        ));
+        );
+        // Reject impossible hops early: the zero address is not a tradable
+        // ERC-20, and a token cannot be swapped against itself in one hop.
+        if address[2..].bytes().all(|byte| byte == b'0')
+            || token_path
+                .last()
+                .is_some_and(|previous| previous.eq_ignore_ascii_case(&address))
+        {
+            return None;
+        }
+        token_path.push(address);
     }
 
     let (amount_specified, amount_limit) = match selector {
@@ -408,6 +418,25 @@ mod tests {
             assert_eq!(decoded.amount_semantics, "exact_input");
             assert_eq!(decoded.amount_specified, expected_amount);
             assert_eq!(decoded.token_path.len(), 2);
+        }
+    }
+
+    #[test]
+    fn rejects_zero_address_and_identical_adjacent_tokens_in_v2_paths() {
+        for second_token in [0_u8, 1_u8] {
+            let args = format!(
+                "{}{}{}{}{}{}{}{}",
+                word(100),
+                word(90),
+                word(160),
+                word(0),
+                word(0),
+                word(2),
+                address(1),
+                address(second_token)
+            );
+            let input = format!("0x38ed1739{args}");
+            assert!(decode_v2_swap(&input, "0x38ed1739", None).is_none());
         }
     }
 
