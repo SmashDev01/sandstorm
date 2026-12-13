@@ -86,6 +86,8 @@ struct PoolQuoteResponse {
     model: &'static str,
     pair_address: String,
     reserve_timestamp: u32,
+    token_in_decimals: Option<u8>,
+    token_out_decimals: Option<u8>,
 }
 
 async fn quote(
@@ -170,10 +172,11 @@ async fn quote_from_pool(
             "Stored reserve1 is invalid".to_owned(),
         )
     })?;
-    let (reserve_in, reserve_out) = if request.token_in.eq_ignore_ascii_case(&pool.token0) {
-        (reserve0, reserve1)
-    } else if request.token_out.eq_ignore_ascii_case(&pool.token0) {
-        (reserve1, reserve0)
+    let (reserve_in, reserve_out, token_in_decimals, token_out_decimals) =
+        if request.token_in.eq_ignore_ascii_case(&pool.token0) {
+            (reserve0, reserve1, pool.token0_decimals, pool.token1_decimals)
+        } else if request.token_out.eq_ignore_ascii_case(&pool.token0) {
+            (reserve1, reserve0, pool.token1_decimals, pool.token0_decimals)
     } else {
         return Err((
             StatusCode::BAD_REQUEST,
@@ -194,6 +197,8 @@ async fn quote_from_pool(
         model: "constant_product_v2_live_reserves_estimate",
         pair_address: pool.pair_address.clone(),
         reserve_timestamp: pool.reserve_timestamp,
+        token_in_decimals,
+        token_out_decimals,
     }))
 }
 
@@ -294,6 +299,8 @@ mod tests {
                 token_out: format!("0x{:040x}", 2),
                 pair_address: format!("0x{:040x}", 3),
                 token0: format!("0x{:040x}", 1),
+                token0_decimals: Some(18),
+                token1_decimals: Some(6),
                 reserve0: "1000".to_owned(),
                 reserve1: "2000".to_owned(),
                 reserve_timestamp: 42,
@@ -377,6 +384,8 @@ mod tests {
                 token_out: format!("0x{:040x}", 2),
                 pair_address: format!("0x{:040x}", 3),
                 token0: format!("0x{:040x}", 1),
+                token0_decimals: Some(18),
+                token1_decimals: Some(6),
                 reserve0: "10000".to_owned(),
                 reserve1: "20000".to_owned(),
                 reserve_timestamp: 42,
@@ -404,6 +413,8 @@ mod tests {
         let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(value["amount_out"], "1813");
         assert_eq!(value["reserve_timestamp"], timestamp);
+        assert_eq!(value["token_in_decimals"], 18);
+        assert_eq!(value["token_out_decimals"], 6);
         assert_eq!(value["model"], "constant_product_v2_live_reserves_estimate");
     }
 
