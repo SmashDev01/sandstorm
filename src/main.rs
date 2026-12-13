@@ -17,7 +17,7 @@ use opportunity::candidate_from_transaction;
 use pool::{
     decode_decimals, decode_pair_address, decode_reserves, decode_token_address, encode_decimals,
     encode_get_pair, encode_get_reserves, encode_token0, encode_token1, eth_call_request,
-    PoolSnapshot, UNISWAP_V2_FACTORY,
+    PoolSnapshot, V2_VENUES, UNISWAP_V2_FACTORY,
 };
 use serde_json::{json, Value};
 use std::{collections::HashMap, sync::Arc};
@@ -103,8 +103,8 @@ async fn main() {
     }
 }
 
-/// Uses a separate read-only WebSocket session to resolve each adjacent token
-/// pair through the canonical Uniswap V2 factory and read its live reserves.
+/// Uses read-only factory lookups to resolve each adjacent token pair across
+/// explicitly identified Ethereum-mainnet V2 venues.
 async fn discover_candidate_pools(
     endpoint: &str,
     state: &AppState,
@@ -121,92 +121,104 @@ async fn discover_candidate_pools(
         let token_out = &pair_tokens[1];
         let calldata = encode_get_pair(token_in, token_out)
             .ok_or_else(|| std::io::Error::other("invalid token address in swap path"))?;
-        let result = eth_call(&mut socket, request_id, UNISWAP_V2_FACTORY, &calldata).await?;
-        request_id += 1;
-        let Some(pair_address) = decode_pair_address(&result).flatten() else {
-            tracing::debug!(
+        for (venue, factory_address) in V2_VENUES {
+            let result = eth_call(&mut socket, request_id, factory_address, &calldata).await?;
+            request_id += 1;
+            let Some(pair_address) = decode_pair_address(&result).flatten() else {
+                tracing::debug!(
+                    transaction_hash,
+                    venue,
+                    factory_address,
+                    token_in,
+                    token_out,
+                    "no V2 factory pair exists for observed swap hop"
+                );
+                continue;
+            };
+            let token0_call =
+                eth_call(&mut socket, request_id, &pair_address, &encode_token0()).await?;
+            request_id += 1;
+            let token1_call =
+                eth_call(&mut socket, request_id, &pair_address, &encode_token1()).await?;
+            request_id += 1;
+            let Some(token0) = decode_token_address(&token0_call) else {
+                continue;
+            };
+            let Some(token1) = decode_token_address(&token1_call) else {
+                continue;
+            };
+            let token0_decimals = eth_call(&mut socket, request_id, &token0, &encode_decimals())
+                .await
+                .ok()
+                .and_then(|result| decode_decimals(&result));
+            request_id += 1;
+            let token1_decimals = eth_call(&mut socket, request_id, &token1, &encode_decimals())
+                .await
+                .ok()
+                .and_then(|result| decode_decimals(&result));
+            request_id += 1;
+            let reserves_call = eth_call(
+                &mut socket,
+                request_id,
+                &pair_address,
+                &encode_get_reserves(),
+            )
+            .await?;
+            request_id += 1;
+            let pair_matches_path = (token0.eq_ignore_ascii_case(token_in)
+                && token1.eq_ignore_ascii_case(token_out))
+                || (token0.eq_ignore_ascii_case(token_out) && token1.eq_ignore_ascii_case(token_in));
+            if !pair_matches_path {
+                warn!(
+                    transaction_hash,
+                    venue,
+                    factory_address,
+                    pair_address,
+                    token_in,
+                    token_out,
+                    "factory pair token metadata did not match requested swap path; skipping snapshot"
+                );
+                continue;
+            }
+            let Some((reserve0, reserve1, reserve_timestamp)) = decode_reserves(&reserves_call) else {
+                continue;
+            };
+            tracing::info!(
                 transaction_hash,
-                token_in,
-                token_out,
-                "no Uniswap V2 factory pair exists for observed swap hop"
-            );
-            continue;
-        };
-        let token0_call =
-            eth_call(&mut socket, request_id, &pair_address, &encode_token0()).await?;
-        request_id += 1;
-        let token1_call =
-            eth_call(&mut socket, request_id, &pair_address, &encode_token1()).await?;
-        request_id += 1;
-        let Some(token0) = decode_token_address(&token0_call) else {
-            continue;
-        };
-        let Some(token1) = decode_token_address(&token1_call) else {
-            continue;
-        };
-        let token0_decimals = eth_call(&mut socket, request_id, &token0, &encode_decimals())
-            .await
-            .ok()
-            .and_then(|result| decode_decimals(&result));
-        request_id += 1;
-        let token1_decimals = eth_call(&mut socket, request_id, &token1, &encode_decimals())
-            .await
-            .ok()
-            .and_then(|result| decode_decimals(&result));
-        request_id += 1;
-        let reserves_call = eth_call(
-            &mut socket,
-            request_id,
-            &pair_address,
-            &encode_get_reserves(),
-        )
-        .await?;
-        request_id += 1;
-        let pair_matches_path = (token0.eq_ignore_ascii_case(token_in)
-            && token1.eq_ignore_ascii_case(token_out))
-            || (token0.eq_ignore_ascii_case(token_out) && token1.eq_ignore_ascii_case(token_in));
-        if !pair_matches_path {
-            warn!(
-                transaction_hash,
+                venue,
+                factory_address,
                 pair_address,
                 token_in,
                 token_out,
-                "factory pair token metadata did not match requested swap path; skipping snapshot"
+                reserve0,
+                reserve1,
+                "verified V2 pair snapshot discovered"
             );
-            continue;
+            record_pool(
+                state,
+                PoolSnapshot {
+                    transaction_hash: transaction_hash.to_owned(),
+                    venue: "Uniswap V2".to_owned(),
+                    factory_address: UNISWAP_V2_FACTORY.to_owned(),
+                    token_in: token_in.clone(),
+                    token_out: token_out.clone(),
+                    pair_address,
+                    venue: (*venue).to_owned(),
+                    factory_address: (*factory_address).to_owned(),
+                    token0,
+                    token0_decimals,
+                    token1_decimals,
+                    reserve0: reserve0.to_string(),
+                    reserve1: reserve1.to_string(),
+                    reserve_timestamp,
+                    observed_at_unix_secs: std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .unwrap_or_default()
+                        .as_secs(),
+                },
+            )
+            .await;
         }
-        let Some((reserve0, reserve1, reserve_timestamp)) = decode_reserves(&reserves_call) else {
-            continue;
-        };
-        tracing::info!(
-            transaction_hash,
-            pair_address,
-            token_in,
-            token_out,
-            reserve0,
-            reserve1,
-            "verified Uniswap V2 pair snapshot discovered"
-        );
-        record_pool(
-            state,
-            PoolSnapshot {
-                transaction_hash: transaction_hash.to_owned(),
-                token_in: token_in.clone(),
-                token_out: token_out.clone(),
-                pair_address,
-                token0,
-                token0_decimals,
-                token1_decimals,
-                reserve0: reserve0.to_string(),
-                reserve1: reserve1.to_string(),
-                reserve_timestamp,
-                observed_at_unix_secs: std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap_or_default()
-                    .as_secs(),
-            },
-        )
-        .await;
     }
     Ok(())
 }
@@ -528,7 +540,7 @@ mod observer_tests {
             let (stream, _) = listener.accept().await.unwrap();
             let mut socket = accept_async(stream).await.unwrap();
 
-            for step in 0..6 {
+            for step in 0..7 {
                 let message = socket.next().await.unwrap().unwrap();
                 let request: Value = serde_json::from_str(message.to_text().unwrap()).unwrap();
                 assert_eq!(request["method"], "eth_call");
@@ -556,9 +568,13 @@ mod observer_tests {
                         assert_eq!(request["params"][0]["data"], "0x313ce567");
                         format!("0x{:064x}", 6_u8)
                     }
-                    _ => {
+                    5 => {
                         assert_eq!(request["params"][0]["to"], provider_pair);
                         format!("0x{:064x}{:064x}{:064x}", 1_000_u64, 2_000_u64, 123_456_u64)
+                    }
+                    _ => {
+                        assert_eq!(request["params"][0]["to"], SUSHISWAP_V2_FACTORY);
+                        format!("0x{}", "0".repeat(64))
                     }
                 };
                 socket
@@ -592,6 +608,8 @@ mod observer_tests {
         assert_eq!(snapshot.pools.len(), 1);
         assert_eq!(snapshot.pools[0].transaction_hash, transaction_hash);
         assert_eq!(snapshot.pools[0].pair_address, pair_address);
+        assert_eq!(snapshot.pools[0].venue, "Uniswap V2");
+        assert_eq!(snapshot.pools[0].factory_address, UNISWAP_V2_FACTORY);
         assert_eq!(snapshot.pools[0].token0, token_in);
         assert_eq!(snapshot.pools[0].token0_decimals, Some(18));
         assert_eq!(snapshot.pools[0].token1_decimals, Some(6));
