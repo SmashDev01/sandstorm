@@ -218,6 +218,7 @@ pub fn app(state: AppState) -> Router {
             post(simulate_cross_venue_arbitrage),
         )
         .route("/api/quote/v3/exact-output", post(quote_v3_exact_output))
+        .route("/api/executor/calldata", post(executor_calldata))
         .route("/api/gas/estimate", post(estimate_transaction_gas))
         .fallback_service(
             ServeDir::new("dashboard")
@@ -1065,6 +1066,78 @@ where
             _ => {}
         }
     }
+}
+
+
+#[derive(Deserialize)]
+struct ExecutorCalldataRequest {
+    contract_address: String,
+    route: String,
+    v2_router: String,
+    v3_router: String,
+    token_in: String,
+    intermediate_token: String,
+    v3_fee: u32,
+    amount_in: String,
+    min_intermediate_out: String,
+    min_final_out: String,
+    min_profit: String,
+    deadline: String,
+}
+
+#[derive(Serialize)]
+struct ExecutorCalldataResponse {
+    chain_id: u64,
+    to: String,
+    data: String,
+    value: &'static str,
+    execution: &'static str,
+    warning: &'static str,
+}
+
+async fn executor_calldata(
+    Json(request): Json<ExecutorCalldataRequest>,
+) -> Result<Json<ExecutorCalldataResponse>, (StatusCode, String)> {
+    let parse_amount = |value: &str, field: &str| {
+        value.parse::<u128>().map_err(|_| (
+            StatusCode::BAD_REQUEST,
+            format!("{field} must be a non-negative integer string fitting uint128"),
+        ))
+    };
+    let route = match request.route.as_str() {
+        "v2_then_v3" => crate::executor::ExecutorRoute::V2ThenV3,
+        "v3_then_v2" => crate::executor::ExecutorRoute::V3ThenV2,
+        _ => return Err((StatusCode::BAD_REQUEST,
+            "route must be v2_then_v3 or v3_then_v2".to_owned())),
+    };
+    let contract_address_valid = |value: &str| {
+        value.len() == 42 && value.starts_with("0x")
+            && value[2..].bytes().all(|byte| byte.is_ascii_hexdigit())
+            && value[2..].bytes().any(|byte| byte != b'0')
+    };
+    if !contract_address_valid(&request.contract_address) {
+        return Err((StatusCode::BAD_REQUEST,
+            "contract_address must be a non-zero 20-byte EVM address".to_owned()));
+    }
+    let amount_in = parse_amount(&request.amount_in, "amount_in")?;
+    let min_intermediate_out = parse_amount(&request.min_intermediate_out, "min_intermediate_out")?;
+    let min_final_out = parse_amount(&request.min_final_out, "min_final_out")?;
+    let min_profit = parse_amount(&request.min_profit, "min_profit")?;
+    let deadline = parse_amount(&request.deadline, "deadline")?;
+    let data = crate::executor::encode_executor_calldata(
+        route, &request.v2_router, &request.v3_router, &request.token_in,
+        &request.intermediate_token, request.v3_fee, amount_in,
+        min_intermediate_out, min_final_out, min_profit, deadline,
+    ).ok_or((StatusCode::BAD_REQUEST,
+        "Invalid router/token address, fee, amount, minimum output, or deadline".to_owned()))?;
+    Ok(Json(ExecutorCalldataResponse {
+        chain_id: 1,
+        to: request.contract_address,
+        data,
+        value: "0x0",
+        execution: "unsigned_calldata_only_no_signing_or_submission",
+        warning: "This endpoint does not verify contract deployment, router allowlists, balances, allowances, live quotes, or profitability. Derive minimum outputs from fresh on-chain quotes, verify the contract and router addresses on Ethereum mainnet, and simulate the exact transaction before signing.",
+    }))
 }
 
 async fn estimate_transaction_gas(
