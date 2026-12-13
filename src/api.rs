@@ -925,7 +925,7 @@ async fn compare_cross_protocol(
     }))
 }
 
-#[derive(Serialize)]
+#[derive(Debug, Serialize)]
 struct CrossVenueCycle {
     route: &'static str,
     v3_pool_address: String,
@@ -938,7 +938,7 @@ struct CrossVenueCycle {
     error: Option<String>,
 }
 
-#[derive(Serialize)]
+#[derive(Debug, Serialize)]
 struct CrossVenueArbitrageSimulation {
     token_in: String,
     token_out: String,
