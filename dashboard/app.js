@@ -64,15 +64,17 @@ window.SandstormDashboard = Object.freeze({
 
 async function refreshTelemetry() {
   try {
-    const [statusResponse, transactionsResponse, poolsResponse] = await Promise.all([
+    const [statusResponse, transactionsResponse, poolsResponse, v3PoolsResponse] = await Promise.all([
       fetch("/api/status", { cache: "no-store" }),
       fetch("/api/transactions", { cache: "no-store" }),
-      fetch("/api/pools", { cache: "no-store" })
+      fetch("/api/pools", { cache: "no-store" }),
+      fetch("/api/pools/v3", { cache: "no-store" })
     ]);
-    if (!statusResponse.ok || !transactionsResponse.ok || !poolsResponse.ok) throw new Error("API unavailable");
+    if (!statusResponse.ok || !transactionsResponse.ok || !poolsResponse.ok || !v3PoolsResponse.ok) throw new Error("API unavailable");
     const status = await statusResponse.json();
     const transactions = await transactionsResponse.json();
     const pools = await poolsResponse.json();
+    const v3Pools = await v3PoolsResponse.json();
     document.getElementById("tx-count").textContent = Number(status.total_notifications).toLocaleString();
     document.getElementById("unique-count").textContent = Number(status.unique_transactions).toLocaleString();
     document.querySelector(".network-pill").innerHTML = status.connected
@@ -108,6 +110,33 @@ async function refreshTelemetry() {
         }
       } else {
         poolBody.innerHTML = '<tr class="empty-row"><td colspan="5"><div class="empty-state"><div class="empty-symbol">◉</div><strong>No pools discovered yet</strong><span>Verified pool reads appear here after a supported V2 swap is decoded.</span></div></td></tr>';
+      }
+    }
+    const v3PoolBody = document.getElementById("v3-pool-feed");
+    if (v3PoolBody) {
+      document.getElementById("v3-pool-count").textContent = v3Pools.length + " POOLS";
+      if (v3Pools.length) {
+        v3PoolBody.replaceChildren();
+        for (const pool of v3Pools) {
+          const row = document.createElement("tr");
+          const addressCell = document.createElement("td");
+          addressCell.className = "hash-cell";
+          addressCell.textContent = pool.pool_address.slice(0, 10) + "…" + pool.pool_address.slice(-6);
+          const pathCell = document.createElement("td");
+          pathCell.textContent = pool.token_in.slice(0, 8) + "… → " + pool.token_out.slice(0, 8) + "…";
+          const feeCell = document.createElement("td");
+          feeCell.textContent = (Number(pool.fee_tier) / 10000).toFixed(2) + "%";
+          const tickCell = document.createElement("td");
+          tickCell.textContent = String(pool.tick);
+          const liquidityCell = document.createElement("td");
+          liquidityCell.textContent = pool.liquidity;
+          const observedCell = document.createElement("td");
+          observedCell.textContent = new Date(Number(pool.observed_at_unix_secs) * 1000).toLocaleTimeString();
+          row.append(addressCell, pathCell, feeCell, tickCell, liquidityCell, observedCell);
+          v3PoolBody.append(row);
+        }
+      } else {
+        v3PoolBody.innerHTML = '<tr class="empty-row"><td colspan="6"><div class="empty-state"><div class="empty-symbol">◈</div><strong>No V3 pools discovered yet</strong><span>Verified V3 pool state appears after a supported V3 swap is decoded.</span></div></td></tr>';
       }
     }
     if (!paused) {
