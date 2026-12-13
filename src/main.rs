@@ -388,7 +388,6 @@ async fn observe_pending_transactions(
                                             let state = state.clone();
                                             let slots = pool_slots.clone();
                                             let transaction_hash = candidate.hash;
-                                            let protocol = candidate.protocol_hint.clone();
                                             tokio::spawn(async move {
                                                 let Ok(_permit) = slots.acquire_owned().await else { return; };
                                                 let v2_result = discover_candidate_pools(
