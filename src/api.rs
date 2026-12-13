@@ -1,7 +1,7 @@
 use crate::{
     backtest::{run_backtest, BacktestRequest, BacktestResult},
     opportunity::OpportunityCandidate,
-    pool::{decode_token_address, eth_call_request, PoolSnapshot},
+    pool::{decode_decimals, decode_get_pair, decode_pair_address, decode_reserves, decode_token_address, encode_decimals, encode_get_pair, encode_get_reserves, encode_token0, encode_token1, eth_call_request, PoolSnapshot, V2_VENUES},
     quote::constant_product_amount_out,
     simulator::{estimate_v2_round_trip, V2RoundTripInput},
     v3_pool::{
@@ -1571,6 +1571,58 @@ where
     }
 }
 
+async fn discover_v2_pair_on_demand<S>(
+    socket: &mut WebSocketStream<S>,
+    state: &AppState,
+    token_in: &str,
+    token_out: &str,
+) -> Result<usize, String>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    let mut discovered = Vec::new();
+    for (index, (venue, factory)) in V2_VENUES.iter().enumerate() {
+        let calldata = encode_get_pair(token_in, token_out)
+            .ok_or_else(|| "Invalid token pair for V2 factory lookup".to_owned())?;
+        let pair_result = rpc_eth_call(socket, 13000 + index as u64 * 10, factory, &calldata).await?;
+        let Some(pair_address) = decode_pair_address(&pair_result).flatten() else { continue; };
+        let token0_result = rpc_eth_call(socket, 13001 + index as u64 * 10, &pair_address, &encode_token0()).await?;
+        let token1_result = rpc_eth_call(socket, 13002 + index as u64 * 10, &pair_address, &encode_token1()).await?;
+        let reserves_result = rpc_eth_call(socket, 13003 + index as u64 * 10, &pair_address, &encode_get_reserves()).await?;
+        let (Some(token0), Some(token1), Some((reserve0, reserve1, reserve_timestamp))) = (
+            decode_token_address(&token0_result), decode_token_address(&token1_result),
+            decode_reserves(&reserves_result),
+        ) else { continue; };
+        if reserve0 == 0 || reserve1 == 0 { continue; }
+        let decimals0_result = rpc_eth_call(socket, 13004 + index as u64 * 10, &token0, &encode_decimals()).await.ok();
+        let decimals1_result = rpc_eth_call(socket, 13005 + index as u64 * 10, &token1, &encode_decimals()).await.ok();
+        let observed_at_unix_secs = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs();
+        discovered.push(PoolSnapshot {
+            transaction_hash: "on_demand_evaluator_discovery".to_owned(),
+            token_in: token_in.to_owned(), token_out: token_out.to_owned(),
+            pair_address, venue: (*venue).to_owned(), factory_address: (*factory).to_owned(),
+            token0, token0_decimals: decimals0_result.as_deref().and_then(decode_decimals),
+            token1_decimals: decimals1_result.as_deref().and_then(decode_decimals),
+            reserve0: reserve0.to_string(), reserve1: reserve1.to_string(),
+            reserve_timestamp, observed_at_unix_secs,
+        });
+    }
+    let count = discovered.len();
+    if count > 0 {
+        let mut snapshot = state.dashboard.write().await;
+        for pool in discovered {
+            if let Some(existing) = snapshot.pools.iter_mut().find(|item|
+                item.pair_address.eq_ignore_ascii_case(&pool.pair_address)) {
+                *existing = pool;
+            } else {
+                snapshot.pools.push(pool);
+            }
+        }
+    }
+    Ok(count)
+}
+
 async fn discover_v3_pair_on_demand<S>(
     socket: &mut WebSocketStream<S>,
     state: &AppState,
@@ -1664,6 +1716,10 @@ async fn simulate_cross_venue_arbitrage(
         &mut discovery_socket, &state, &request.token_in, &request.token_out
     ).await.map_err(|error| (
         StatusCode::BAD_GATEWAY, format!("V3 pool discovery failed: {error}")))?;
+    discover_v2_pair_on_demand(
+        &mut discovery_socket, &state, &request.token_in, &request.token_out
+    ).await.map_err(|error| (
+        StatusCode::BAD_GATEWAY, format!("V2 pool discovery failed: {error}")))?;
     drop(discovery_socket);
 
     let snapshot = state.dashboard.read().await;
