@@ -1764,6 +1764,68 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn arbitrage_simulation_requires_fresh_nonzero_liquidity_v3_pool() {
+        let state = test_state();
+        let token_in = format!("0x{:040x}", 1);
+        let token_out = format!("0x{:040x}", 2);
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
+        record_pool(
+            &state,
+            PoolSnapshot {
+                transaction_hash: format!("0x{}", "a".repeat(64)),
+                token_in: token_in.clone(),
+                token_out: token_out.clone(),
+                pair_address: format!("0x{:040x}", 3),
+                token0: token_in.clone(),
+                token0_decimals: Some(18),
+                token1_decimals: Some(18),
+                reserve0: "10000".to_owned(),
+                reserve1: "20000".to_owned(),
+                reserve_timestamp: now as u32,
+                observed_at_unix_secs: now,
+            },
+        )
+        .await;
+        record_v3_pool(
+            &state,
+            V3PoolSnapshot {
+                transaction_hash: format!("0x{}", "b".repeat(64)),
+                token_in: token_in.clone(),
+                token_out: token_out.clone(),
+                pool_address: format!("0x{:040x}", 4),
+                token0: token_in.clone(),
+                token1: token_out.clone(),
+                token0_decimals: Some(18),
+                token1_decimals: Some(18),
+                fee_tier: 3000,
+                sqrt_price_x96: "0x01".to_owned(),
+                tick: 0,
+                liquidity: "0".to_owned(),
+                observed_at_unix_secs: now,
+            },
+        )
+        .await;
+
+        let error = simulate_cross_venue_arbitrage(
+            State(state),
+            Json(CrossProtocolCompareRequest {
+                token_in,
+                token_out,
+                amount_in: "1000".to_owned(),
+                v2_fee_bps: 30,
+            }),
+        )
+        .await
+        .unwrap_err();
+
+        assert_eq!(error.0, StatusCode::NOT_FOUND);
+        assert!(error.1.contains("non-zero-liquidity V3 pool"));
+    }
+
+    #[tokio::test]
     async fn cross_venue_market_index_groups_v2_and_v3_pools() {
         let state = test_state();
         let token0 = format!("0x{:040x}", 1);
