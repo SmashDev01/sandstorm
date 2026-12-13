@@ -4,7 +4,7 @@ pragma solidity ^0.8.24;
 import "../contracts/SandstormArbitrageExecutor.sol";
 
 interface VmFork {
-    function envOr(string calldata name, string calldata defaultValue) external returns (string memory);
+    function envString(string calldata name) external view returns (string memory);
     function createSelectFork(string calldata rpcUrl) external returns (uint256);
     function deal(address token, address to, uint256 give, bool adjust) external;
 }
@@ -18,7 +18,7 @@ contract SandstormMainnetForkTest {
     uint24 private constant V3_FEE = 500;
 
     function _fork() private {
-        string memory rpcUrl = vm.envOr("MAINNET_RPC_URL", "");
+        string memory rpcUrl = vm.envString("MAINNET_RPC_URL");
         require(bytes(rpcUrl).length != 0, "MAINNET_RPC_URL missing");
         vm.createSelectFork(rpcUrl);
     }
