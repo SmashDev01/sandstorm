@@ -9,6 +9,7 @@ Sandstorm is an experimental Ethereum MEV research project focused on transparen
 - Swap-selector screening, pool discovery, read-only quote comparison and simulation endpoints
 - Backrunning research that does not front-run or deliberately worsen a user's execution
 - Candidate evaluation is restricted to token pairs with discovered cross-venue liquidity; screened pending swaps alone are not treated as arbitrage opportunities
+- Quote and simulation handlers prefer fresh cached pool observations and treat on-demand RPC discovery as best-effort, preserving cached evaluation when the discovery endpoint is temporarily unavailable
 - Reproducible benchmarks and analytics
 
 The initial implementation is read-only. It does not load private keys, sign transactions, submit bundles, or broadcast transactions. Selector matches are classified as swap activity; they are not evidence of profitable arbitrage.
