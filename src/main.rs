@@ -8,7 +8,7 @@ mod v3_pool;
 
 use api::{
     record_opportunity, record_pool, record_transaction, serve, set_connected, AppState,
-    DashboardSnapshot, record_v3_pool,
+    record_v3_pool, DashboardSnapshot,
 };
 use futures_util::{SinkExt, StreamExt};
 use metrics::{summary_interval, PendingMetrics};
@@ -19,7 +19,10 @@ use pool::{
     PoolSnapshot, UNISWAP_V2_FACTORY,
 };
 use serde_json::{json, Value};
-use v3_pool::{decode_liquidity, decode_pool_address, decode_slot0, encode_get_pool, encode_liquidity, encode_slot0, V3PoolSnapshot, UNISWAP_V3_FACTORY};
+use v3_pool::{
+    decode_liquidity, decode_pool_address, decode_slot0, encode_get_pool, encode_liquidity,
+    encode_slot0, V3PoolSnapshot, UNISWAP_V3_FACTORY,
+};
 use std::{collections::HashMap, sync::Arc};
 use tokio::{
     io::{AsyncRead, AsyncWrite},
@@ -179,7 +182,6 @@ async fn discover_candidate_pools(
     Ok(())
 }
 
-
 /// Discovers only the V3 pool fee tier explicitly decoded from the swap path.
 /// Reads factory address, token metadata, liquidity and slot0 through eth_call.
 async fn discover_candidate_v3_pools(
@@ -201,34 +203,54 @@ async fn discover_candidate_v3_pools(
             .ok_or_else(|| std::io::Error::other("invalid V3 token path or fee tier"))?;
         let result = eth_call(&mut socket, request_id, UNISWAP_V3_FACTORY, &calldata).await?;
         request_id += 1;
-        let Some(pool_address) = decode_pool_address(&result).flatten() else { continue; };
-        let token0_result = eth_call(&mut socket, request_id, &pool_address, &encode_token0()).await?;
+        let Some(pool_address) = decode_pool_address(&result).flatten() else {
+            continue;
+        };
+        let token0_result =
+            eth_call(&mut socket, request_id, &pool_address, &encode_token0()).await?;
         request_id += 1;
-        let token1_result = eth_call(&mut socket, request_id, &pool_address, &encode_token1()).await?;
+        let token1_result =
+            eth_call(&mut socket, request_id, &pool_address, &encode_token1()).await?;
         request_id += 1;
         let (Some(token0), Some(token1)) = (
             decode_token_address(&token0_result),
             decode_token_address(&token1_result),
-        ) else { continue; };
-        let matches_path = (token0.eq_ignore_ascii_case(token_in) && token1.eq_ignore_ascii_case(token_out))
+        ) else {
+            continue;
+        };
+        let matches_path = (token0.eq_ignore_ascii_case(token_in)
+            && token1.eq_ignore_ascii_case(token_out))
             || (token0.eq_ignore_ascii_case(token_out) && token1.eq_ignore_ascii_case(token_in));
         if !matches_path {
-            warn!(transaction_hash, pool_address, "V3 factory pool token metadata did not match swap path; skipping");
+            warn!(
+                transaction_hash,
+                pool_address, "V3 factory pool token metadata did not match swap path; skipping"
+            );
             continue;
         }
         let token0_decimals = eth_call(&mut socket, request_id, &token0, &encode_decimals())
-            .await.ok().and_then(|value| decode_decimals(&value));
+            .await
+            .ok()
+            .and_then(|value| decode_decimals(&value));
         request_id += 1;
         let token1_decimals = eth_call(&mut socket, request_id, &token1, &encode_decimals())
             .await.ok().and_then(|value| decode_decimals(&value));
         request_id += 1;
-        let liquidity_result = eth_call(&mut socket, request_id, &pool_address, &encode_liquidity()).await?;
+        let liquidity_result =
+            eth_call(&mut socket, request_id, &pool_address, &encode_liquidity()).await?;
         request_id += 1;
-        let slot0_result = eth_call(&mut socket, request_id, &pool_address, &encode_slot0()).await?;
+        let slot0_result =
+            eth_call(&mut socket, request_id, &pool_address, &encode_slot0()).await?;
         request_id += 1;
-        let (Some(liquidity), Some((sqrt_price_x96, tick))) =
-            (decode_liquidity(&liquidity_result), decode_slot0(&slot0_result)) else { continue; };
-        record_v3_pool(state, V3PoolSnapshot {
+        let (Some(liquidity), Some((sqrt_price_x96, tick))) = (
+            decode_liquidity(&liquidity_result),
+            decode_slot0(&slot0_result),
+        ) else {
+            continue;
+        };
+        record_v3_pool(
+            state,
+            V3PoolSnapshot {
             transaction_hash: transaction_hash.to_owned(),
             token_in: token_in.clone(),
             token_out: token_out.clone(),
@@ -242,8 +264,12 @@ async fn discover_candidate_v3_pools(
             tick,
             liquidity,
             observed_at_unix_secs: std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs(),
-        }).await;
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_secs(),
+            },
+        )
+        .await;
     }
     Ok(())
 }
