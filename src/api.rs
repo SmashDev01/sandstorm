@@ -734,6 +734,51 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn v3_exact_output_route_rejects_get_requests() {
+        let response = app(test_state())
+            .oneshot(
+                Request::builder()
+                    .uri("/api/quote/v3/exact-output")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), axum::http::StatusCode::METHOD_NOT_ALLOWED);
+    }
+
+    #[tokio::test]
+    async fn v3_exact_output_route_validates_request_before_rpc_access() {
+        let response = app(test_state())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/quote/v3/exact-output")
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"token_path":["0x0000000000000000000000000000000000000001","0x0000000000000000000000000000000000000002"],"fee_tiers":[500],"amount_out":"not-an-integer"}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), axum::http::StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn v3_exact_output_route_rejects_invalid_fee_tier() {
+        let response = app(test_state())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/quote/v3/exact-output")
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"token_path":["0x0000000000000000000000000000000000000001","0x0000000000000000000000000000000000000002"],"fee_tiers":[16777216],"amount_out":"1000"}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), axum::http::StatusCode::BAD_REQUEST);
+    }
+    #[tokio::test]
     async fn status_starts_offline_with_zeroed_counters() {
         let state = test_state();
         let Json(snapshot) = status(State(state)).await;
