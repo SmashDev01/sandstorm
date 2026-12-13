@@ -1078,7 +1078,7 @@ async fn estimate_transaction_gas(
     let valid_hex = |value: &str| {
         value.starts_with("0x")
             && value.len() >= 4
-            && value.len() % 2 == 0
+            && value.len().is_multiple_of(2)
             && value[2..].bytes().all(|byte| byte.is_ascii_hexdigit())
     };
     if !valid_address(&request.from) || !valid_address(&request.to) {
