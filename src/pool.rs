@@ -11,6 +11,7 @@ pub struct PoolSnapshot {
     pub reserve0: String,
     pub reserve1: String,
     pub reserve_timestamp: u32,
+    pub observed_at_unix_secs: u64,
 }
 
 /// Builds a JSON-RPC eth_call request for the supplied contract and calldata.
