@@ -6,7 +6,7 @@ Sandstorm is an experimental Ethereum MEV research project focused on transparen
 
 - Read-only Ethereum JSON-RPC/WebSocket observation
 - Pending-transaction telemetry and structured logging
-- Opportunity analysis and simulation (planned)
+- Swap-selector screening, pool discovery, read-only quote comparison and simulation endpoints
 - Backrunning research that does not front-run or deliberately worsen a user's execution
 - Reproducible benchmarks and analytics
 
@@ -53,8 +53,10 @@ Railway automatically rebuilds and deploys when new commits are pushed to the co
 - `POST /api/quote/v3` — read-only Uniswap V3 QuoterV2 exact-input route simulation. Send `token_path` (2–10 token addresses), `fee_tiers` (one fee per hop), and `amount_in` as a raw integer string. The endpoint calls QuoterV2 using the configured WebSocket RPC and returns raw `amount_out` and `gas_estimate` values. The current endpoint accepts amounts up to `u128::MAX`.
 - `POST /api/quote/v3/exact-output` — read-only Uniswap V3 QuoterV2 exact-output simulation. Send `token_path` and `fee_tiers` in forward trade order, plus `amount_out` as a raw integer string. The API reverses the packed path as required and returns required raw `amount_in` plus `gas_estimate`.
 - `POST /api/quote/pool` — estimate output using a recently observed Uniswap V2 pool snapshot. Send `token_in`, `token_out`, `amount_in` (raw integer token units), and `fee_bps`. The response includes raw integer amounts, token decimal metadata, and formatted amounts when both token decimals are known. A quote is rejected when its stored pool observation is older than 120 seconds.
+- `POST /api/compare` — compare a fresh Uniswap V2 reserve-based estimate with up to eight discovered Uniswap V3 fee-tier quotes for the same token pair. Send `token_in`, `token_out`, `amount_in` as a raw integer string, and optional `v2_fee_bps` (defaults to 30). The dashboard includes a form for this endpoint under Cross-venue quote comparison. A fresh V2 observation (≤120 seconds) is required; V3 routes are quoted via QuoterV2 `eth_call`.
+- `GET /api/markets` — group discovered V2/V3 pools by token pair when at least two distinct pools have been observed.
 
-V3 QuoterV2 responses are read-only simulations against the RPC node state at the time of the call; they are not execution guarantees and can change before inclusion. Separate V3 endpoints support both exact-input and exact-output paths. Quotes are not executable orders. V2 mathematical estimates are not executable quotes. They do not include gas, slippage protection, routing competition, token transfer taxes, or a guarantee of execution. The fee basis points are supplied by the caller and are not verified against each pair.
+V3 QuoterV2 responses are read-only simulations against the RPC node state at the time of the call; they are not execution guarantees and can change before inclusion. Separate V3 endpoints support both exact-input and exact-output paths. Quotes are not executable orders. V2 mathematical estimates are not executable quotes. Cross-venue comparisons rank gross output only and do not calculate net profit or account for gas conversion, slippage protection, routing competition, token transfer taxes, or a guarantee of execution. The V2 fee basis points are supplied by the caller and are not verified against each pair.
 ## Safety boundary
 
 Sandstorm is intentionally designed for observation, simulation, and non-predatory execution research. It does not implement victim-targeting sandwich execution.
