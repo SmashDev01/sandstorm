@@ -17,7 +17,7 @@ use opportunity::candidate_from_transaction;
 use pool::{
     decode_decimals, decode_pair_address, decode_reserves, decode_token_address, encode_decimals,
     encode_get_pair, encode_get_reserves, encode_token0, encode_token1, eth_call_request,
-    PoolSnapshot, SUSHISWAP_V2_FACTORY, UNISWAP_V2_FACTORY, V2_VENUES,
+    PoolSnapshot, V2_VENUES,
 };
 use serde_json::{json, Value};
 use std::{collections::HashMap, sync::Arc};
@@ -522,6 +522,7 @@ async fn observe_pending_transactions(
 #[cfg(test)]
 mod observer_tests {
     use super::*;
+    use crate::pool::{SUSHISWAP_V2_FACTORY, UNISWAP_V2_FACTORY};
     use tokio_tungstenite::accept_async;
 
     #[tokio::test]
