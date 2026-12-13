@@ -1,4 +1,5 @@
 mod api;
+mod backtest;
 mod metrics;
 mod opportunity;
 pub mod pool;
