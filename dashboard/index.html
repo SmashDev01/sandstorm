@@ -81,6 +81,23 @@
         <div id="compare-results" class="compare-results" hidden></div>
         <div class="compare-disclaimer">Gross output comparison only. Excludes gas conversion, gas price, token transfer taxes, slippage after observation, MEV competition and execution risk. V2 fee is an assumption, not verified per pair. No transaction is signed or sent.</div>
       </section>
+      <section class="panel backtest-panel">
+        <div class="panel-heading"><div><div class="panel-kicker">HISTORICAL RESEARCH</div><h2>Gas-adjusted backtester</h2></div><span class="health-badge">DATASET MODE</span></div>
+        <p class="compare-intro">Paste recorded quote outcomes and their gas cost converted into raw input-token units. Sandstorm applies a configurable safety margin and calculates net PnL.</p>
+        <label class="backtest-label">Backtest dataset · JSON
+          <textarea id="backtest-json" rows="7" spellcheck="false">{
+  "safety_margin_bps": 1500,
+  "samples": [
+    {"timestamp_unix_secs": 1735689600, "amount_in": "1000000", "amount_returned": "1015000", "gas_cost_input_token": "8000", "label": "sample-1"},
+    {"timestamp_unix_secs": 1735693200, "amount_in": "1000000", "amount_returned": "1005000", "gas_cost_input_token": "7000", "label": "sample-2"}
+  ]
+}</textarea>
+        </label>
+        <button class="compare-submit" id="run-backtest" type="button">RUN GAS-ADJUSTED BACKTEST ↗</button>
+        <div id="backtest-message" class="compare-message" role="status" aria-live="polite">Dataset mode: results depend on the quality and assumptions of the samples you provide.</div>
+        <pre id="backtest-results" class="backtest-results" hidden></pre>
+        <div class="compare-disclaimer">This endpoint evaluates supplied historical samples; it does not fetch or invent historical chain data. Gas costs must already be converted to raw input-token units. No transaction is signed or sent.</div>
+      </section>
       <footer><span> SANDSTORM <b>v0.1.0</b></span><span>BUILT FOR TRANSPARENCY <i>✳</i></span><a href="https://github.com/SmashDev01/sandstorm" target="_blank" rel="noreferrer">SOURCE CODE ↗</a></footer>
     </main>
   </div>
