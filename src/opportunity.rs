@@ -130,7 +130,6 @@ fn decode_v2_swap(
     })
 }
 
-
 fn address_string(bytes: &[u8], index: usize) -> Option<String> {
     let value = word(bytes, index)?;
     if value[..12].iter().any(|byte| *byte != 0) {
@@ -419,7 +418,8 @@ mod tests {
             &format!("0x{}", "c".repeat(64)),
             &format!("0xb858183f{args}"),
             None,
-        ).unwrap();
+        )
+        .unwrap();
         let decoded = candidate.decoded_swap.unwrap();
         assert_eq!(decoded.method, "exactInput");
         assert_eq!(decoded.amount_specified, "0x64");
