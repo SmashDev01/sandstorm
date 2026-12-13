@@ -81,8 +81,4 @@ jobs:
         with:
           version: stable
       - name: Run real Uniswap router integration tests on Ethereum mainnet fork
-        if: env.MAINNET_RPC_URL != ''
-        run: forge test --match-path test/MainnetFork.t.sol -vvv
-      - name: Explain skipped fork tests when no RPC secret is configured
-        if: env.MAINNET_RPC_URL == ''
-        run: echo 'Using public Ethereum RPC fallback; set MAINNET_RPC_URL secret for a dedicated provider.'
+        run: forge test --fork-url "$MAINNET_RPC_URL" --match-path test/MainnetFork.t.sol -vvv
