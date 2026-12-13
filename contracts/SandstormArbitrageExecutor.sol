@@ -182,6 +182,7 @@ contract SandstormArbitrageExecutor {
                     sqrtPriceLimitX96: 0
                 })
             );
+            _safeApprove(tokenIn, v3Router, 0);
         } else {
             _approve(tokenIn, v2Router, amountIn);
             address[] memory firstPath = new address[](2);
@@ -192,6 +193,7 @@ contract SandstormArbitrageExecutor {
                     amountIn, minIntermediateOut, firstPath, address(this), deadline
                 );
             intermediateOut = firstAmounts[firstAmounts.length - 1];
+            _safeApprove(tokenIn, v2Router, 0);
         }
         if (intermediateOut < minIntermediateOut || intermediateOut == 0) revert SwapFailed();
 
@@ -205,6 +207,7 @@ contract SandstormArbitrageExecutor {
                     intermediateOut, minFinalOut, secondPath, address(this), deadline
                 );
             finalOut = secondAmounts[secondAmounts.length - 1];
+            _safeApprove(intermediateToken, v2Router, 0);
         } else {
             _approve(intermediateToken, v3Router, intermediateOut);
             finalOut = IV3RouterMinimal(v3Router).exactInputSingle(
@@ -219,6 +222,7 @@ contract SandstormArbitrageExecutor {
                     sqrtPriceLimitX96: 0
                 })
             );
+            _safeApprove(intermediateToken, v3Router, 0);
         }
 
         if (finalOut < minFinalOut) revert SwapFailed();
