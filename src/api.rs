@@ -74,9 +74,8 @@ impl HistoryStore {
         let mut seen = std::collections::HashSet::new();
         for line in reader.lines().map_while(Result::ok) {
             if let Ok(event) = serde_json::from_str::<serde_json::Value>(&line) {
-                let key = serde_json::to_string(&event).map_err(|error| {
-                    std::io::Error::new(std::io::ErrorKind::InvalidData, error)
-                })?;
+                let key = serde_json::to_string(&event)
+                    .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
                 seen.insert(key);
             }
         }
@@ -88,9 +87,8 @@ impl HistoryStore {
         let mut imported = 0;
         let mut skipped_duplicates = 0;
         for event in events {
-            let key = serde_json::to_string(event).map_err(|error| {
-                std::io::Error::new(std::io::ErrorKind::InvalidData, error)
-            })?;
+            let key = serde_json::to_string(event)
+                .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
             if !seen.insert(key) {
                 skipped_duplicates += 1;
                 continue;
@@ -2278,8 +2276,7 @@ mod tests {
         let duplicate_body = to_bytes(duplicate_response.into_body(), usize::MAX)
             .await
             .unwrap();
-        let duplicate_value: serde_json::Value =
-            serde_json::from_slice(&duplicate_body).unwrap();
+        let duplicate_value: serde_json::Value = serde_json::from_slice(&duplicate_body).unwrap();
         assert_eq!(duplicate_value["imported"], 0);
         assert_eq!(duplicate_value["skipped_duplicates"], 1);
 
