@@ -148,7 +148,7 @@ async fn quote_from_pool(
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
         .as_secs();
-    let reserve_age = now.saturating_sub(u64::from(pool.reserve_timestamp));
+    let reserve_age = now.saturating_sub(pool.observed_at_unix_secs);
     if reserve_age > MAX_POOL_RESERVE_AGE_SECS {
         return Err((
             StatusCode::CONFLICT,
@@ -295,6 +295,10 @@ mod tests {
                 reserve0: "1000".to_owned(),
                 reserve1: "2000".to_owned(),
                 reserve_timestamp: 42,
+                observed_at_unix_secs: std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_secs(),
             },
         )
         .await;
@@ -373,7 +377,8 @@ mod tests {
                 token0: format!("0x{:040x}", 1),
                 reserve0: "10000".to_owned(),
                 reserve1: "20000".to_owned(),
-                reserve_timestamp: timestamp,
+                reserve_timestamp: 42,
+                observed_at_unix_secs: timestamp.into(),
             },
         )
         .await;
