@@ -131,7 +131,7 @@ fn decode_v2_swap(
     }
 
     let (amount_specified, amount_limit) = match selector {
-        "0x7ff36ab5" => (transaction_value?.to_owned(), Some(uint_string(args, 0)?)),
+        "0x7ff36ab5" | "0xb6f9de95" => (transaction_value?.to_owned(), Some(uint_string(args, 0)?)),
         "0xfb3bdb41" => (uint_string(args, 0)?, Some(transaction_value?.to_owned())),
         _ => (uint_string(args, 0)?, Some(uint_string(args, 1)?)),
     };
@@ -355,7 +355,7 @@ mod tests {
 
     #[test]
     fn recognizes_and_decodes_fee_on_transfer_v2_router_methods() {
-        let args = format!(
+        let token_input_args = format!(
             "{}{}{}{}{}{}{}{}",
             word(100),
             word(0),
@@ -366,21 +366,36 @@ mod tests {
             address(1),
             address(2)
         );
-        for (selector, expected_method, path_word) in [
+        let eth_input_args = format!(
+            "{}{}{}{}{}{}",
+            word(90),
+            word(128),
+            word(0),
+            word(0),
+            word(2),
+            address(1)
+        ) + &address(2);
+        for (selector, expected_method, args, value, expected_amount) in [
             (
                 "0x5c11d795",
                 "swapExactTokensForTokensSupportingFeeOnTransferTokens",
-                2,
+                token_input_args.as_str(),
+                None,
+                "0x64",
             ),
             (
                 "0x791ac947",
                 "swapExactTokensForETHSupportingFeeOnTransferTokens",
-                2,
+                token_input_args.as_str(),
+                None,
+                "0x64",
             ),
             (
                 "0xb6f9de95",
                 "swapExactETHForTokensSupportingFeeOnTransferTokens",
-                1,
+                eth_input_args.as_str(),
+                Some("0xde0b6b3a7640000"),
+                "0xde0b6b3a7640000",
             ),
         ] {
             let input = format!("{selector}{args}");
@@ -388,10 +403,10 @@ mod tests {
                 classify_swap_input(&input),
                 Some(("swap_activity", "v2-compatible-router"))
             );
-            let value = (path_word == 1).then_some("0xde0b6b3a7640000");
             let decoded = decode_v2_swap(&input, selector, value).unwrap();
             assert_eq!(decoded.method, expected_method);
             assert_eq!(decoded.amount_semantics, "exact_input");
+            assert_eq!(decoded.amount_specified, expected_amount);
             assert_eq!(decoded.token_path.len(), 2);
         }
     }
