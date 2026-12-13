@@ -19,10 +19,6 @@ use pool::{
     PoolSnapshot, UNISWAP_V2_FACTORY,
 };
 use serde_json::{json, Value};
-use v3_pool::{
-    decode_liquidity, decode_pool_address, decode_slot0, encode_get_pool, encode_liquidity,
-    encode_slot0, V3PoolSnapshot, UNISWAP_V3_FACTORY,
-};
 use std::{collections::HashMap, sync::Arc};
 use tokio::{
     io::{AsyncRead, AsyncWrite},
@@ -33,6 +29,10 @@ use tokio::{
 use tokio_tungstenite::{connect_async, tungstenite::Message, WebSocketStream};
 use tracing::{error, info, warn};
 use transaction::pending_transaction_hash;
+use v3_pool::{
+    decode_liquidity, decode_pool_address, decode_slot0, encode_get_pool, encode_liquidity,
+    encode_slot0, V3PoolSnapshot, UNISWAP_V3_FACTORY,
+};
 
 fn install_crypto_provider() {
     // Select Ring explicitly because multiple TLS providers may be compiled in.
