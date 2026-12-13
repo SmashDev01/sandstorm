@@ -198,15 +198,25 @@ async fn quote_from_pool(
     })?;
     let (reserve_in, reserve_out, token_in_decimals, token_out_decimals) =
         if request.token_in.eq_ignore_ascii_case(&pool.token0) {
-            (reserve0, reserve1, pool.token0_decimals, pool.token1_decimals)
+            (
+                reserve0,
+                reserve1,
+                pool.token0_decimals,
+                pool.token1_decimals,
+            )
         } else if request.token_out.eq_ignore_ascii_case(&pool.token0) {
-            (reserve1, reserve0, pool.token1_decimals, pool.token0_decimals)
+            (
+                reserve1,
+                reserve0,
+                pool.token1_decimals,
+                pool.token0_decimals,
+            )
         } else {
-        return Err((
-            StatusCode::BAD_REQUEST,
-            "Token direction does not match the discovered pair".to_owned(),
-        ));
-    };
+            return Err((
+                StatusCode::BAD_REQUEST,
+                "Token direction does not match the discovered pair".to_owned(),
+            ));
+        };
     let amount_out =
         constant_product_amount_out(amount_in, reserve_in, reserve_out, request.fee_bps).ok_or(
             (
