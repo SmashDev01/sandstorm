@@ -150,6 +150,73 @@ if (compareForm) {
     container.append(row);
   }
 
+  const simulateButton = document.getElementById("simulate-cycle");
+  if (simulateButton) {
+    simulateButton.addEventListener("click", async () => {
+      if (!compareForm.reportValidity()) return;
+      const tokenIn = tokenInInput.value.trim();
+      const tokenOut = tokenOutInput.value.trim();
+      const amountIn = document.getElementById("compare-amount").value.trim();
+      const feeBps = Number(document.getElementById("compare-fee").value);
+      if (tokenIn.toLowerCase() === tokenOut.toLowerCase()) {
+        compareMessage.textContent = "Token addresses must be different.";
+        return;
+      }
+      if (!Number.isInteger(feeBps) || feeBps < 0 || feeBps >= 10000) {
+        compareMessage.textContent = "V2 fee must be an integer from 0 to 9999 basis points.";
+        return;
+      }
+      simulateButton.disabled = true;
+      compareButton.disabled = true;
+      simulateButton.textContent = "SIMULATING TWO-LEG ROUTES…";
+      compareMessage.textContent = "Quoting V2 → V3 and V3 → V2 round trips. No transaction will be sent.";
+      compareResults.hidden = true;
+      compareResults.replaceChildren();
+      try {
+        const response = await fetch("/api/arbitrage/simulate", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          cache: "no-store",
+          body: JSON.stringify({ token_in: tokenIn, token_out: tokenOut, amount_in: amountIn, v2_fee_bps: feeBps })
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(payload.error || payload.message || "Simulation failed (HTTP " + response.status + ").");
+        const cycles = Array.isArray(payload.cycles) ? payload.cycles : [];
+        cycles.forEach(cycle => {
+          const card = document.createElement("article");
+          card.className = "venue-card";
+          const heading = document.createElement("h3");
+          heading.textContent = cycle.route.replaceAll("_", " ").toUpperCase() + " · FEE " + cycle.v3_fee_tier;
+          card.append(heading);
+          addResultRow(card, "V3 pool", cycle.v3_pool_address);
+          addResultRow(card, "First leg output", cycle.first_leg_amount_out ?? "UNAVAILABLE");
+          addResultRow(card, "Returned input token", cycle.amount_returned ?? "UNAVAILABLE");
+          addResultRow(card, "Gross PnL before gas", cycle.gross_profit ?? "UNAVAILABLE",
+            cycle.profitable_before_gas === true ? "Positive before gas only." :
+            cycle.profitable_before_gas === false ? "Negative before gas." : (cycle.error || ""));
+          addResultRow(card, "V3 leg gas estimate", cycle.v3_gas_estimate ?? "UNAVAILABLE",
+            "Does not include V2 gas or convert gas into token value.");
+          compareResults.append(card);
+        });
+        const best = document.createElement("div");
+        best.className = "compare-best";
+        const bestCycle = Number.isInteger(payload.best_gross_return_index) ? cycles[payload.best_gross_return_index] : null;
+        best.textContent = bestCycle
+          ? "Highest gross return: " + bestCycle.route + " · " + bestCycle.gross_profit + " raw input-token units before gas. This is not net profit or an execution recommendation."
+          : "No complete round-trip quote was available.";
+        compareResults.append(best);
+        compareResults.hidden = false;
+        compareMessage.textContent = "Simulation complete. Both legs use read-only quotes; inspect the limitations below before interpreting any positive gross return.";
+      } catch (error) {
+        compareMessage.textContent = error.message || "Unable to complete round-trip simulation.";
+      } finally {
+        simulateButton.disabled = false;
+        compareButton.disabled = false;
+        simulateButton.textContent = "SIMULATE TWO-LEG V2 ↔ V3 CYCLE ⟳";
+      }
+    });
+  }
+
   compareForm.addEventListener("submit", async event => {
     event.preventDefault();
     if (!compareForm.reportValidity()) return;
