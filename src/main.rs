@@ -366,6 +366,8 @@ mod observer_tests {
         let transaction_hash = format!("0x{}", "a".repeat(64));
 
         let provider_pair = pair_address.clone();
+        let provider_token_in = token_in.clone();
+        let provider_token_out = token_out.clone();
         let provider = tokio::spawn(async move {
             let (stream, _) = listener.accept().await.unwrap();
             let mut socket = accept_async(stream).await.unwrap();
@@ -389,12 +391,12 @@ mod observer_tests {
                         format!("0x{}{}", "0".repeat(24), "2".repeat(40))
                     }
                     3 => {
-                        assert_eq!(request["params"][0]["to"], token_in);
+                        assert_eq!(request["params"][0]["to"], provider_token_in);
                         assert_eq!(request["params"][0]["data"], "0x313ce567");
                         format!("0x{:064x}", 18_u8)
                     }
                     4 => {
-                        assert_eq!(request["params"][0]["to"], token_out);
+                        assert_eq!(request["params"][0]["to"], provider_token_out);
                         assert_eq!(request["params"][0]["data"], "0x313ce567");
                         format!("0x{:064x}", 6_u8)
                     }
