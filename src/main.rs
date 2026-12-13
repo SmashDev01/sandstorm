@@ -271,7 +271,8 @@ async fn observe_pending_transactions(
                                     if let Some(candidate) = candidate_from_transaction(&hash, input, transaction_value) {
                                         info!(transaction_hash = %hash, protocol = %candidate.protocol_hint, selector = %candidate.selector, "swap activity candidate screened");
                                         record_opportunity(&state, candidate.clone()).await;
-                                        if let Some(decoded) = candidate.decoded_swap {
+                                        if candidate.protocol_hint == "v2-compatible-router" {
+                                            if let Some(decoded) = candidate.decoded_swap {
                                             let path = decoded.token_path;
                                             let endpoint = endpoint.to_owned();
                                             let state = state.clone();
@@ -283,6 +284,7 @@ async fn observe_pending_transactions(
                                                     warn!(transaction_hash = %transaction_hash, error = %err, "read-only pool lookup failed");
                                                 }
                                             });
+                                            }
                                         }
                                     }
                                 }
