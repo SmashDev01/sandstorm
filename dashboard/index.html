@@ -81,6 +81,24 @@
         <div id="compare-results" class="compare-results" hidden></div>
         <div class="compare-disclaimer">Gross output comparison only. Excludes gas conversion, gas price, token transfer taxes, slippage after observation, MEV competition and execution risk. V2 fee is an assumption, not verified per pair. No transaction is signed or sent.</div>
       </section>
+      <section class="panel backtest-panel" id="historical-v2-replay">
+        <div class="panel-heading"><div><div class="panel-kicker">OBSERVED RESERVE ARCHIVE</div><h2>Historical V2 replay</h2></div><span class="health-badge">RECORDED DATA ONLY</span></div>
+        <p class="compare-intro">Replay recorded V2 reserve snapshots for a token pair. This only becomes useful after the observer has captured matching V2 pools.</p>
+        <form id="history-v2-form" class="compare-form">
+          <label>Token in address<input id="history-token-in" inputmode="text" autocomplete="off" placeholder="0x…" required pattern="0x[a-fA-F0-9]{40}"></label>
+          <label>Token out address<input id="history-token-out" inputmode="text" autocomplete="off" placeholder="0x…" required pattern="0x[a-fA-F0-9]{40}"></label>
+          <label>Amount in · raw units<input id="history-amount-in" inputmode="numeric" placeholder="1000000" required pattern="[0-9]+" min="1"></label>
+          <label>V2 fee assumption · bps<input id="history-fee-bps" type="number" min="0" max="9999" value="30" required></label>
+          <label>Gas cost · raw input units<input id="history-gas-cost" inputmode="numeric" value="0" required pattern="[0-9]+"></label>
+          <label>Safety margin · bps<input id="history-safety-bps" type="number" min="0" max="10000" value="1500" required></label>
+          <label class="full-width">Optional V2 pool address<input id="history-pool-address" inputmode="text" autocomplete="off" placeholder="Leave blank to include every matching pool" pattern="0x[a-fA-F0-9]{40}"></label>
+          <button class="compare-submit" id="run-history-v2" type="submit">REPLAY RECORDED V2 SNAPSHOTS ↗</button>
+        </form>
+        <div id="history-v2-message" class="compare-message" role="status" aria-live="polite">Waiting for matching V2 reserve snapshots. Gas cost must already be converted to raw input-token units.</div>
+        <pre id="history-v2-results" class="backtest-results" hidden></pre>
+        <div class="feed-actions"><button id="export-history" class="outline-btn" type="button">↓ EXPORT HISTORY JSON</button><span class="feed-count" id="history-count">ARCHIVE STATUS UNKNOWN</span></div>
+        <div class="compare-disclaimer">Approximate constant-product quote replay against recorded snapshots, not actual historical fills or full block replay. No transaction is signed or sent. Container-local history may be lost on redeploy; export backups regularly.</div>
+      </section>
       <section class="panel backtest-panel">
         <div class="panel-heading"><div><div class="panel-kicker">HISTORICAL RESEARCH</div><h2>Gas-adjusted backtester</h2></div><span class="health-badge">DATASET MODE</span></div>
         <p class="compare-intro">Paste recorded quote outcomes and their gas cost converted into raw input-token units. Sandstorm applies a configurable safety margin and calculates net PnL.</p>
