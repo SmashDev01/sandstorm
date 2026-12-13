@@ -622,6 +622,102 @@ mod observer_tests {
     }
 
     #[tokio::test]
+    async fn pool_discovery_reads_sushiswap_v2_pair_metadata_and_reserves() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let token_in = format!("0x{}", "1".repeat(40));
+        let token_out = format!("0x{}", "2".repeat(40));
+        let pair_address = format!("0x{}", "3".repeat(40));
+        let transaction_hash = format!("0x{}", "a".repeat(64));
+
+        let provider_pair = pair_address.clone();
+        let provider_token_in = token_in.clone();
+        let provider_token_out = token_out.clone();
+        let provider = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut socket = accept_async(stream).await.unwrap();
+
+            for step in 0..7 {
+                let message = socket.next().await.unwrap().unwrap();
+                let request: Value = serde_json::from_str(message.to_text().unwrap()).unwrap();
+                assert_eq!(request["method"], "eth_call");
+                let id = request["id"].as_u64().unwrap();
+                let result = match step {
+                    0 => {
+                        assert_eq!(request["params"][0]["to"], UNISWAP_V2_FACTORY);
+                        format!("0x{}", "0".repeat(64))
+                    }
+                    1 => {
+                        assert_eq!(request["params"][0]["to"], SUSHISWAP_V2_FACTORY);
+                        format!("0x{}{}", "0".repeat(24), &provider_pair[2..])
+                    }
+                    2 => {
+                        assert_eq!(request["params"][0]["to"], provider_pair);
+                        format!("0x{}{}", "0".repeat(24), "1".repeat(40))
+                    }
+                    3 => {
+                        assert_eq!(request["params"][0]["to"], provider_pair);
+                        format!("0x{}{}", "0".repeat(24), "2".repeat(40))
+                    }
+                    4 => {
+                        assert_eq!(request["params"][0]["to"], provider_token_in);
+                        assert_eq!(request["params"][0]["data"], "0x313ce567");
+                        format!("0x{:064x}", 18_u8)
+                    }
+                    5 => {
+                        assert_eq!(request["params"][0]["to"], provider_token_out);
+                        assert_eq!(request["params"][0]["data"], "0x313ce567");
+                        format!("0x{:064x}", 6_u8)
+                    }
+                    _ => {
+                        assert_eq!(request["params"][0]["to"], provider_pair);
+                        format!("0x{:064x}{:064x}{:064x}", 1_000_u64, 2_000_u64, 123_456_u64)
+                    }
+                };
+                socket
+                    .send(Message::Text(
+                        json!({"jsonrpc":"2.0","id":id,"result":result})
+                            .to_string()
+                            .into(),
+                    ))
+                    .await
+                    .unwrap();
+            }
+            socket.close(None).await.unwrap();
+        });
+
+        let state = AppState {
+            dashboard: Arc::new(RwLock::new(DashboardSnapshot::default())),
+            history: None,
+        };
+        let endpoint = format!("ws://{address}");
+        discover_candidate_pools(
+            &endpoint,
+            &state,
+            &transaction_hash,
+            &[token_in.clone(), token_out.clone()],
+        )
+        .await
+        .unwrap();
+        provider.await.unwrap();
+
+        let snapshot = state.dashboard.read().await.clone();
+        assert_eq!(snapshot.pools.len(), 1);
+        assert_eq!(snapshot.pools[0].transaction_hash, transaction_hash);
+        assert_eq!(snapshot.pools[0].pair_address, pair_address);
+        assert_eq!(snapshot.pools[0].venue, "SushiSwap V2");
+        assert_eq!(snapshot.pools[0].factory_address, SUSHISWAP_V2_FACTORY);
+        assert_eq!(snapshot.pools[0].token0, token_in);
+        assert_eq!(snapshot.pools[0].token0_decimals, Some(18));
+        assert_eq!(snapshot.pools[0].token1_decimals, Some(6));
+        assert_eq!(snapshot.pools[0].token_in, token_in);
+        assert_eq!(snapshot.pools[0].token_out, token_out);
+        assert_eq!(snapshot.pools[0].reserve0, "1000");
+        assert_eq!(snapshot.pools[0].reserve1, "2000");
+        assert_eq!(snapshot.pools[0].reserve_timestamp, 123_456);
+    }
+
+    #[tokio::test]
     async fn observer_receives_pending_hash_and_updates_dashboard_state() {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
