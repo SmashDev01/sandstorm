@@ -100,8 +100,8 @@ mod tests {
     #[test]
     fn encodes_both_typed_executor_routes_with_expected_calldata_length() {
         for route in [ExecutorRoute::V2ThenV3, ExecutorRoute::V3ThenV2] {
-            let data = encode_executor_calldata(route, A, B, C, D, 3000, 100, 110, 105, 5, 999)
-                .unwrap();
+            let data =
+                encode_executor_calldata(route, A, B, C, D, 3000, 100, 110, 105, 5, 999).unwrap();
             assert_eq!(data.len(), 2 + 4 * 2 + 10 * 64);
             assert!(data.starts_with("0x"));
         }
@@ -110,21 +110,65 @@ mod tests {
     #[test]
     fn rejects_invalid_addresses_and_zero_swap_bounds() {
         assert!(encode_executor_calldata(
-            ExecutorRoute::V2ThenV3, "0x1234", B, C, D, 3000, 100, 110, 105, 5, 999
-        ).is_none());
+            ExecutorRoute::V2ThenV3,
+            "0x1234",
+            B,
+            C,
+            D,
+            3000,
+            100,
+            110,
+            105,
+            5,
+            999
+        )
+        .is_none());
         assert!(encode_executor_calldata(
-            ExecutorRoute::V2ThenV3, A, B, C, D, 3000, 100, 0, 105, 5, 999
-        ).is_none());
+            ExecutorRoute::V2ThenV3,
+            A,
+            B,
+            C,
+            D,
+            3000,
+            100,
+            0,
+            105,
+            5,
+            999
+        )
+        .is_none());
     }
 
     #[test]
     fn uses_distinct_selectors_for_each_execution_order() {
         let v2_first = encode_executor_calldata(
-            ExecutorRoute::V2ThenV3, A, B, C, D, 3000, 100, 110, 105, 5, 999
-        ).unwrap();
+            ExecutorRoute::V2ThenV3,
+            A,
+            B,
+            C,
+            D,
+            3000,
+            100,
+            110,
+            105,
+            5,
+            999,
+        )
+        .unwrap();
         let v3_first = encode_executor_calldata(
-            ExecutorRoute::V3ThenV2, A, B, C, D, 3000, 100, 110, 105, 5, 999
-        ).unwrap();
+            ExecutorRoute::V3ThenV2,
+            A,
+            B,
+            C,
+            D,
+            3000,
+            100,
+            110,
+            105,
+            5,
+            999,
+        )
+        .unwrap();
         assert_ne!(&v2_first[..10], &v3_first[..10]);
     }
 }
