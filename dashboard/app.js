@@ -515,6 +515,40 @@ if (exportHistoryButton) {
 
 let telemetryRefreshInFlight = false;
 
+const importHistoryButton = document.getElementById("import-history");
+const historyImportFile = document.getElementById("history-import-file");
+if (importHistoryButton && historyImportFile) {
+  importHistoryButton.addEventListener("click", () => historyImportFile.click());
+  historyImportFile.addEventListener("change", async () => {
+    const file = historyImportFile.files && historyImportFile.files[0];
+    if (!file) return;
+    const count = document.getElementById("history-count");
+    importHistoryButton.disabled = true;
+    count.textContent = "VALIDATING BACKUP…";
+    try {
+      if (file.size > 1_800_000) throw new Error("Backup is too large for one restore request (maximum 1.8 MB).");
+      const archive = JSON.parse(await file.text());
+      if (!archive || !Array.isArray(archive.events) || archive.events.length === 0) {
+        throw new Error("This file does not contain a Sandstorm events array.");
+      }
+      const response = await fetch("/api/history/import", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        cache: "no-store",
+        body: JSON.stringify({ events: archive.events })
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.error || payload.message || "Restore failed (HTTP " + response.status + ").");
+      count.textContent = payload.imported + " EVENTS RESTORED";
+    } catch (error) {
+      count.textContent = error.message || "RESTORE FAILED";
+    } finally {
+      importHistoryButton.disabled = false;
+      historyImportFile.value = "";
+    }
+  });
+}
+
 async function refreshTelemetry() {
   if (telemetryRefreshInFlight) return;
   telemetryRefreshInFlight = true;
