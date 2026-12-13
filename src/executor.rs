@@ -66,7 +66,11 @@ pub fn encode_executor_calldata(
 
     let mut bytes = Vec::with_capacity(4 + 32 * 10);
     bytes.extend_from_slice(&hash[..4]);
-    for address in [v2_router, v3_router, token_in, intermediate_token] {
+    let (first_router, second_router) = match route {
+        ExecutorRoute::V2ThenV3 => (v2_router, v3_router),
+        ExecutorRoute::V3ThenV2 => (v3_router, v2_router),
+    };
+    for address in [first_router, second_router, token_in, intermediate_token] {
         bytes.extend_from_slice(&address_word(address)?);
     }
     for value in [
@@ -137,6 +141,21 @@ mod tests {
             999
         )
         .is_none());
+    }
+
+    #[test]
+    fn encodes_router_arguments_in_contract_function_order() {
+        let v2_first = encode_executor_calldata(
+            ExecutorRoute::V2ThenV3, A, B, C, D, 3000, 100, 110, 105, 5, 999
+        ).unwrap();
+        let v3_first = encode_executor_calldata(
+            ExecutorRoute::V3ThenV2, A, B, C, D, 3000, 100, 110, 105, 5, 999
+        ).unwrap();
+        // First ABI address word starts immediately after the 4-byte selector.
+        assert_eq!(&v2_first[10..74], format!("{:0>64}", &A[2..]).as_str());
+        assert_eq!(&v2_first[74..138], format!("{:0>64}", &B[2..]).as_str());
+        assert_eq!(&v3_first[10..74], format!("{:0>64}", &B[2..]).as_str());
+        assert_eq!(&v3_first[74..138], format!("{:0>64}", &A[2..]).as_str());
     }
 
     #[test]
