@@ -195,18 +195,19 @@ async fn discover_candidate_v3_pools(
     if token_path.len() < 2 || token_path.len() > 10 {
         return Ok(());
     }
-    let mut fee_tiers = decoded_fee_tiers.to_vec();
-    for fee_tier in [100_u32, 500, 3000, 10000] {
-        if !fee_tiers.contains(&fee_tier) {
-            fee_tiers.push(fee_tier);
-        }
-    }
+    let common_fee_tiers = [100_u32, 500, 3000, 10000];
     let (mut socket, _) = connect_async(endpoint).await?;
     let mut request_id = 1_u64;
-    for pair_tokens in token_path.windows(2) {
+    for (hop_index, pair_tokens) in token_path.windows(2).enumerate() {
         let token_in = &pair_tokens[0];
         let token_out = &pair_tokens[1];
-        for fee_tier in &fee_tiers {
+        let mut hop_fee_tiers = common_fee_tiers.to_vec();
+        if let Some(decoded_fee_tier) = decoded_fee_tiers.get(hop_index) {
+            if !hop_fee_tiers.contains(decoded_fee_tier) {
+                hop_fee_tiers.push(*decoded_fee_tier);
+            }
+        }
+        for fee_tier in &hop_fee_tiers {
             let calldata = encode_get_pool(token_in, token_out, *fee_tier)
                 .ok_or_else(|| std::io::Error::other("invalid V3 token path or fee tier"))?;
             let result =
