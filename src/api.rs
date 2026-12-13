@@ -242,34 +242,52 @@ async fn backtest_history_v2(
     State(state): State<AppState>,
     Json(request): Json<HistoryV2BacktestRequest>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
-    let amount_in = request.amount_in.parse::<u128>().map_err(|_| (
-        StatusCode::BAD_REQUEST,
-        "amount_in must be a positive u128 integer string".to_owned(),
-    ))?;
+    let amount_in = request.amount_in.parse::<u128>().map_err(|_| {
+        (
+            StatusCode::BAD_REQUEST,
+            "amount_in must be a positive u128 integer string".to_owned(),
+        )
+    })?;
     if amount_in == 0 || request.fee_bps >= 10_000 || request.safety_margin_bps > 10_000 {
-        return Err((StatusCode::BAD_REQUEST,
-            "amount_in must be positive; fee_bps must be below 10000; safety_margin_bps must be at most 10000".to_owned()));
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "amount_in must be positive; fee_bps must be below 10000; safety_margin_bps must be at most 10000"
+                .to_owned(),
+        ));
     }
     if encode_quote_exact_input(
         &[request.token_in.clone(), request.token_out.clone()],
         &[3000],
         &request.amount_in,
-    ).is_none() {
-        return Err((StatusCode::BAD_REQUEST,
-            "token_in and token_out must be valid, distinct EVM addresses".to_owned()));
+    )
+    .is_none()
+    {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "token_in and token_out must be valid, distinct EVM addresses".to_owned(),
+        ));
     }
-    let gas_cost = request.gas_cost_input_token.parse::<u128>().map_err(|_| (
-        StatusCode::BAD_REQUEST,
-        "gas_cost_input_token must be a non-negative u128 integer string".to_owned(),
-    ))?;
+    let gas_cost = request.gas_cost_input_token.parse::<u128>().map_err(|_| {
+        (
+            StatusCode::BAD_REQUEST,
+            "gas_cost_input_token must be a non-negative u128 integer string".to_owned(),
+        )
+    })?;
     if let Some(address) = &request.pool_address {
         if encode_quote_exact_input(
             &[request.token_in.clone(), request.token_out.clone()],
             &[3000],
             &request.amount_in,
-        ).is_none() || address.len() != 42 || !address.starts_with("0x")
-            || !address[2..].bytes().all(|b| b.is_ascii_hexdigit()) {
-            return Err((StatusCode::BAD_REQUEST, "pool_address must be a 20-byte EVM address".to_owned()));
+        )
+        .is_none()
+            || address.len() != 42
+            || !address.starts_with("0x")
+            || !address[2..].bytes().all(|b| b.is_ascii_hexdigit())
+        {
+            return Err((
+                StatusCode::BAD_REQUEST,
+                "pool_address must be a 20-byte EVM address".to_owned(),
+            ));
         }
     }
     let store = state.history.ok_or((
@@ -277,41 +295,74 @@ async fn backtest_history_v2(
         "Historical storage is not configured".to_owned(),
     ))?;
     let events = {
-        let guard = store.lock().map_err(|_| (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "History storage lock unavailable".to_owned(),
-        ))?;
-        guard.recent(5000).map_err(|error| (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            format!("Could not read history: {error}"),
-        ))?
+        let guard = store.lock().map_err(|_| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "History storage lock unavailable".to_owned(),
+            )
+        })?;
+        guard.recent(5000).map_err(|error| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("Could not read history: {error}"),
+            )
+        })?
     };
     let mut samples = Vec::new();
     let mut matched_snapshots = 0usize;
     for event in events {
         if event.get("event_type").and_then(serde_json::Value::as_str)
-            != Some("uniswap_v2_pool_snapshot") { continue; }
-        let Some(data) = event.get("data") else { continue; };
-        let get = |key: &str| data.get(key).and_then(serde_json::Value::as_str).unwrap_or("");
+            != Some("uniswap_v2_pool_snapshot")
+        {
+            continue;
+        }
+        let Some(data) = event.get("data") else {
+            continue;
+        };
+        let get = |key: &str| {
+            data.get(key)
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("")
+        };
         let token0 = get("token0");
         let observed_token_in = get("token_in");
         let observed_token_out = get("token_out");
         let pair = get("pair_address");
-        let pair_matches = request.pool_address.as_ref()
+        let pair_matches = request
+            .pool_address
+            .as_ref()
             .is_none_or(|address| address.eq_ignore_ascii_case(pair));
-        let pair_tokens_match =
-            (observed_token_in.eq_ignore_ascii_case(&request.token_in) && observed_token_out.eq_ignore_ascii_case(&request.token_out))
-            || (observed_token_in.eq_ignore_ascii_case(&request.token_out) && observed_token_out.eq_ignore_ascii_case(&request.token_in));
-        if !pair_matches || !pair_tokens_match { continue; }
-        let (Ok(reserve0), Ok(reserve1)) = (get("reserve0").parse::<u128>(), get("reserve1").parse::<u128>()) else { continue; };
+        let pair_tokens_match = (observed_token_in.eq_ignore_ascii_case(&request.token_in)
+            && observed_token_out.eq_ignore_ascii_case(&request.token_out))
+            || (observed_token_in.eq_ignore_ascii_case(&request.token_out)
+                && observed_token_out.eq_ignore_ascii_case(&request.token_in));
+        if !pair_matches || !pair_tokens_match {
+            continue;
+        }
+        let (Ok(reserve0), Ok(reserve1)) = (
+            get("reserve0").parse::<u128>(),
+            get("reserve1").parse::<u128>(),
+        ) else {
+            continue;
+        };
         let (reserve_in, reserve_out) = if token0.eq_ignore_ascii_case(&request.token_in) {
             (reserve0, reserve1)
         } else {
             (reserve1, reserve0)
         };
-        let Some(amount_out) = constant_product_amount_out(amount_in, reserve_in, reserve_out, request.fee_bps) else { continue; };
-        let timestamp = data.get("observed_at_unix_secs").and_then(serde_json::Value::as_u64)
-            .or_else(|| event.get("recorded_at_unix_secs").and_then(serde_json::Value::as_u64))
+        let Some(amount_out) =
+            constant_product_amount_out(amount_in, reserve_in, reserve_out, request.fee_bps)
+        else {
+            continue;
+        };
+        let timestamp = data
+            .get("observed_at_unix_secs")
+            .and_then(serde_json::Value::as_u64)
+            .or_else(|| {
+                event
+                    .get("recorded_at_unix_secs")
+                    .and_then(serde_json::Value::as_u64)
+            })
             .unwrap_or_default();
         samples.push(crate::backtest::BacktestSampleInput {
             timestamp_unix_secs: timestamp,
@@ -323,13 +374,16 @@ async fn backtest_history_v2(
         matched_snapshots += 1;
     }
     if samples.is_empty() {
-        return Err((StatusCode::NOT_FOUND,
-            "No matching V2 history snapshots found for this token pair and pool filter".to_owned()));
+        return Err((
+            StatusCode::NOT_FOUND,
+            "No matching V2 history snapshots found for this token pair and pool filter".to_owned(),
+        ));
     }
     let result = run_backtest(BacktestRequest {
         samples,
         safety_margin_bps: request.safety_margin_bps,
-    }).map_err(|error| (StatusCode::BAD_REQUEST, error.to_owned()))?;
+    })
+    .map_err(|error| (StatusCode::BAD_REQUEST, error.to_owned()))?;
     Ok(Json(serde_json::json!({
         "matched_snapshots": matched_snapshots,
         "token_in": request.token_in,
