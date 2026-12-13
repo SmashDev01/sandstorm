@@ -603,7 +603,6 @@ async fn quote_v3_exact_output(
     }
 }
 
-
 #[derive(Deserialize)]
 struct CrossProtocolCompareRequest {
     token_in: String,
@@ -657,8 +656,6 @@ async fn compare_cross_protocol(
     if amount_in == 0 || request.v2_fee_bps >= 10_000 {
         return Err((StatusCode::BAD_REQUEST, "amount_in must be positive and v2_fee_bps must be below 10000".to_owned()));
     }
-    let token_in = request.token_in.to_ascii_lowercase();
-    let token_out = request.token_out.to_ascii_lowercase();
     let route = vec![request.token_in.clone(), request.token_out.clone()];
     if encode_quote_exact_input(&route, &[3000], &request.amount_in).is_none() {
         return Err((StatusCode::BAD_REQUEST, "token_in and token_out must be valid distinct EVM addresses and amount_in must fit u128".to_owned()));
