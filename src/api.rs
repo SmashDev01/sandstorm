@@ -1,5 +1,6 @@
 use crate::{
-    opportunity::OpportunityCandidate, pool::PoolSnapshot, quote::constant_product_amount_out, v3_pool::V3PoolSnapshot,
+    opportunity::OpportunityCandidate, pool::PoolSnapshot, quote::constant_product_amount_out,
+    v3_pool::V3PoolSnapshot,
 };
 use axum::{
     extract::State,
@@ -308,7 +309,11 @@ pub async fn record_pool(state: &AppState, pool: PoolSnapshot) {
 
 pub async fn record_v3_pool(state: &AppState, pool: V3PoolSnapshot) {
     let mut snapshot = state.dashboard.write().await;
-    if snapshot.v3_pools.iter().any(|item| item.transaction_hash == pool.transaction_hash && item.pool_address == pool.pool_address) { return; }
+    if snapshot.v3_pools.iter().any(|item| {
+        item.transaction_hash == pool.transaction_hash && item.pool_address == pool.pool_address
+    }) {
+        return;
+    }
     snapshot.v3_pools.insert(0, pool);
     snapshot.v3_pools.truncate(50);
 }
