@@ -65,6 +65,16 @@ impl HistoryStore {
         file.flush()
     }
 
+    fn append_imported(&self, events: &[serde_json::Value]) -> Result<usize, std::io::Error> {
+        let mut file = OpenOptions::new().create(true).append(true).open(&self.path)?;
+        for event in events {
+            serde_json::to_writer(&mut file, event)?;
+            file.write_all(b"\\n")?;
+        }
+        file.flush()?;
+        Ok(events.len())
+    }
+
     fn recent(&self, limit: usize) -> Result<Vec<serde_json::Value>, std::io::Error> {
         let file = OpenOptions::new().read(true).open(&self.path)?;
         let reader = BufReader::new(file);
@@ -160,6 +170,7 @@ pub fn app(state: AppState) -> Router {
         .route("/api/opportunities", get(opportunities))
         .route("/api/backtest", post(backtest))
         .route("/api/history", get(history))
+        .route("/api/history/import", post(import_history))
         .route("/api/history/backtest-v2", post(backtest_history_v2))
         .route("/api/pools", get(pools))
         .route("/api/pools/v3", get(v3_pools))
@@ -277,6 +288,40 @@ struct PoolQuoteResponse {
     token_out_decimals: Option<u8>,
     amount_in_formatted: Option<String>,
     amount_out_formatted: Option<String>,
+}
+
+async fn import_history(
+    State(state): State<AppState>,
+    Json(payload): Json<serde_json::Value>,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let Some(store) = state.history else {
+        return Err((StatusCode::SERVICE_UNAVAILABLE, "History storage is not configured.".to_owned()));
+    };
+    let events = payload.get("events").and_then(serde_json::Value::as_array)
+        .ok_or((StatusCode::BAD_REQUEST, "Import payload must contain an events array.".to_owned()))?;
+    if events.is_empty() || events.len() > 5_000 {
+        return Err((StatusCode::BAD_REQUEST, "Import must contain between 1 and 5000 events.".to_owned()));
+    }
+    for (index, event) in events.iter().enumerate() {
+        let valid = event.get("event_type").and_then(serde_json::Value::as_str)
+            .is_some_and(|value| !value.trim().is_empty() && value.len() <= 80)
+            && event.get("recorded_at_unix_secs").and_then(serde_json::Value::as_u64).is_some()
+            && event.get("data").is_some();
+        let size_ok = serde_json::to_vec(event).map(|bytes| bytes.len() <= 65_536).unwrap_or(false);
+        if !valid || !size_ok {
+            return Err((StatusCode::BAD_REQUEST, format!("Event {index} has an invalid shape or exceeds 64 KiB.")));
+        }
+    }
+    let guard = store.lock().map_err(|_| {
+        (StatusCode::INTERNAL_SERVER_ERROR, "History storage lock unavailable".to_owned())
+    })?;
+    let imported = guard.append_imported(events).map_err(|error| {
+        (StatusCode::INTERNAL_SERVER_ERROR, format!("Could not import history: {error}"))
+    })?;
+    Ok(Json(serde_json::json!({
+        "imported": imported,
+        "note": "Imported events were appended; existing history was not replaced. Duplicate events are not automatically removed."
+    })))
 }
 
 async fn history(
