@@ -17,7 +17,7 @@ use opportunity::candidate_from_transaction;
 use pool::{
     decode_decimals, decode_pair_address, decode_reserves, decode_token_address, encode_decimals,
     encode_get_pair, encode_get_reserves, encode_token0, encode_token1, eth_call_request,
-    PoolSnapshot, SUSHISWAP_V2_FACTORY, V2_VENUES, UNISWAP_V2_FACTORY,
+    PoolSnapshot, SUSHISWAP_V2_FACTORY, UNISWAP_V2_FACTORY, V2_VENUES,
 };
 use serde_json::{json, Value};
 use std::{collections::HashMap, sync::Arc};
@@ -167,7 +167,8 @@ async fn discover_candidate_pools(
             request_id += 1;
             let pair_matches_path = (token0.eq_ignore_ascii_case(token_in)
                 && token1.eq_ignore_ascii_case(token_out))
-                || (token0.eq_ignore_ascii_case(token_out) && token1.eq_ignore_ascii_case(token_in));
+                || (token0.eq_ignore_ascii_case(token_out)
+                    && token1.eq_ignore_ascii_case(token_in));
             if !pair_matches_path {
                 warn!(
                     transaction_hash,
@@ -180,7 +181,8 @@ async fn discover_candidate_pools(
                 );
                 continue;
             }
-            let Some((reserve0, reserve1, reserve_timestamp)) = decode_reserves(&reserves_call) else {
+            let Some((reserve0, reserve1, reserve_timestamp)) = decode_reserves(&reserves_call)
+            else {
                 continue;
             };
             tracing::info!(
