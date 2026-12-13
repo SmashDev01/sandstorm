@@ -120,7 +120,7 @@
         </form>
         <div id="history-v2-message" class="compare-message" role="status" aria-live="polite">Waiting for matching V2 reserve snapshots. Gas cost must already be converted to raw input-token units.</div>
         <pre id="history-v2-results" class="backtest-results" hidden></pre>
-        <div class="feed-actions"><button id="export-history" class="outline-btn" type="button">↓ EXPORT HISTORY JSON</button><span class="feed-count" id="history-count">ARCHIVE STATUS UNKNOWN</span></div>
+        <div class="feed-actions"><button id="export-history" class="outline-btn" type="button">↓ EXPORT HISTORY JSON</button><button id="import-history" class="outline-btn" type="button">↑ RESTORE FROM JSON</button><input id="history-import-file" type="file" accept="application/json,.json" hidden><span class="feed-count" id="history-count">ARCHIVE STATUS UNKNOWN</span></div>
         <div class="compare-disclaimer">Approximate constant-product quote replay against recorded snapshots, not actual historical fills or full block replay. No transaction is signed or sent. Container-local history may be lost on redeploy; export backups regularly.</div>
       </section>
       <section class="panel backtest-panel">
