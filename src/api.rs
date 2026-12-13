@@ -1,5 +1,5 @@
 use crate::{
-    opportunity::OpportunityCandidate, pool::PoolSnapshot, quote::constant_product_amount_out,
+    opportunity::OpportunityCandidate, pool::PoolSnapshot, quote::constant_product_amount_out, v3_pool::V3PoolSnapshot,
 };
 use axum::{
     extract::State,
@@ -26,6 +26,7 @@ pub struct DashboardSnapshot {
     pub latest_transactions: Vec<ObservedTransaction>,
     pub opportunity_candidates: Vec<OpportunityCandidate>,
     pub pools: Vec<PoolSnapshot>,
+    pub v3_pools: Vec<V3PoolSnapshot>,
 }
 
 #[derive(Clone, Serialize)]
@@ -40,6 +41,7 @@ pub fn app(state: AppState) -> Router {
         .route("/api/transactions", get(transactions))
         .route("/api/opportunities", get(opportunities))
         .route("/api/pools", get(pools))
+        .route("/api/pools/v3", get(v3_pools))
         .route("/api/quote", post(quote))
         .route("/api/quote/pool", post(quote_from_pool))
         .fallback_service(ServeDir::new("dashboard").append_index_html_on_directories(true))
@@ -258,6 +260,10 @@ async fn pools(State(state): State<AppState>) -> Json<Vec<PoolSnapshot>> {
     Json(state.dashboard.read().await.pools.clone())
 }
 
+async fn v3_pools(State(state): State<AppState>) -> Json<Vec<V3PoolSnapshot>> {
+    Json(state.dashboard.read().await.v3_pools.clone())
+}
+
 pub async fn set_connected(state: &AppState, connected: bool) {
     state.dashboard.write().await.connected = connected;
 }
@@ -298,6 +304,13 @@ pub async fn record_pool(state: &AppState, pool: PoolSnapshot) {
     }
     snapshot.pools.insert(0, pool);
     snapshot.pools.truncate(50);
+}
+
+pub async fn record_v3_pool(state: &AppState, pool: V3PoolSnapshot) {
+    let mut snapshot = state.dashboard.write().await;
+    if snapshot.v3_pools.iter().any(|item| item.transaction_hash == pool.transaction_hash && item.pool_address == pool.pool_address) { return; }
+    snapshot.v3_pools.insert(0, pool);
+    snapshot.v3_pools.truncate(50);
 }
 
 pub async fn record_opportunity(state: &AppState, candidate: OpportunityCandidate) {
