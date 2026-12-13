@@ -17,7 +17,12 @@ use axum::{
 };
 use futures_util::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
-use std::{fs::{self, OpenOptions}, io::{BufRead, BufReader, Write}, path::PathBuf, sync::{Arc, Mutex}};
+use std::{
+    fs::{self, OpenOptions},
+    io::{BufRead, BufReader, Write},
+    path::PathBuf,
+    sync::{Arc, Mutex},
+};
 use tokio::{
     io::{AsyncRead, AsyncWrite},
     sync::RwLock,
@@ -51,7 +56,10 @@ impl HistoryStore {
                 .duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs(),
             "data": data
         });
-        let mut file = OpenOptions::new().create(true).append(true).open(&self.path)?;
+        let mut file = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&self.path)?;
         writeln!(file, "{}", event)?;
         file.flush()
     }
@@ -195,10 +203,18 @@ async fn history(
             "note": "History storage is not configured."
         })));
     };
-    let guard = store.lock().map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "History storage lock unavailable".to_owned()))?;
-    let events = guard.recent(500).map_err(|error| (
-        StatusCode::INTERNAL_SERVER_ERROR, format!("Could not read history: {error}")
-    ))?;
+    let guard = store.lock().map_err(|_| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "History storage lock unavailable".to_owned(),
+        )
+    })?;
+    let events = guard.recent(500).map_err(|error| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("Could not read history: {error}"),
+        )
+    })?;
     Ok(Json(serde_json::json!({
         "enabled": true, "count": events.len(), "events": events,
         "note": "Observed pool snapshots only; this is not a reconstructed historical backtest."
@@ -1628,7 +1644,10 @@ pub async fn record_transaction(
 pub async fn record_pool(state: &AppState, pool: PoolSnapshot) {
     if let Some(store) = &state.history {
         if let Ok(store) = store.lock() {
-            if let Err(error) = store.append("uniswap_v2_pool_snapshot", serde_json::to_value(&pool).unwrap_or_default()) {
+            if let Err(error) = store.append(
+                "uniswap_v2_pool_snapshot",
+                serde_json::to_value(&pool).unwrap_or_default(),
+            ) {
                 tracing::warn!(error = %error, "could not persist V2 pool history");
             }
         }
@@ -1646,7 +1665,10 @@ pub async fn record_pool(state: &AppState, pool: PoolSnapshot) {
 pub async fn record_v3_pool(state: &AppState, pool: V3PoolSnapshot) {
     if let Some(store) = &state.history {
         if let Ok(store) = store.lock() {
-            if let Err(error) = store.append("uniswap_v3_pool_snapshot", serde_json::to_value(&pool).unwrap_or_default()) {
+            if let Err(error) = store.append(
+                "uniswap_v3_pool_snapshot",
+                serde_json::to_value(&pool).unwrap_or_default(),
+            ) {
                 tracing::warn!(error = %error, "could not persist V3 pool history");
             }
         }
