@@ -529,40 +529,53 @@ async fn v3_markets(State(state): State<AppState>) -> Json<Vec<V3MarketGroup>> {
         std::collections::BTreeMap::new();
 
     for pool in &snapshot.v3_pools {
-        let (token0, token1) = if pool.token0.to_ascii_lowercase() <= pool.token1.to_ascii_lowercase() {
-            (pool.token0.to_ascii_lowercase(), pool.token1.to_ascii_lowercase())
-        } else {
-            (pool.token1.to_ascii_lowercase(), pool.token0.to_ascii_lowercase())
-        };
+        let (token0, token1) =
+            if pool.token0.to_ascii_lowercase() <= pool.token1.to_ascii_lowercase() {
+                (
+                    pool.token0.to_ascii_lowercase(),
+                    pool.token1.to_ascii_lowercase(),
+                )
+            } else {
+                (
+                    pool.token1.to_ascii_lowercase(),
+                    pool.token0.to_ascii_lowercase(),
+                )
+            };
         groups.entry((token0, token1)).or_default().push(pool);
     }
 
-    let markets = groups.into_iter().filter_map(|((token0, token1), pools)| {
-        let mut distinct: std::collections::BTreeMap<String, &V3PoolSnapshot> =
-            std::collections::BTreeMap::new();
-        for pool in pools {
-            distinct.entry(pool.pool_address.to_ascii_lowercase()).or_insert(pool);
-        }
-        if distinct.len() < 2 {
-            return None;
-        }
-        let mut fee_tiers: Vec<u32> = distinct.values().map(|pool| pool.fee_tier).collect();
-        fee_tiers.sort_unstable();
-        fee_tiers.dedup();
-        let pool_addresses: Vec<String> = distinct.keys().cloned().collect();
-        let latest_observed_at_unix_secs = distinct.values()
-            .map(|pool| pool.observed_at_unix_secs)
-            .max()
-            .unwrap_or_default();
-        Some(V3MarketGroup {
-            token0,
-            token1,
-            distinct_pool_count: distinct.len(),
-            fee_tiers,
-            pool_addresses,
-            latest_observed_at_unix_secs,
+    let markets = groups
+        .into_iter()
+        .filter_map(|((token0, token1), pools)| {
+            let mut distinct: std::collections::BTreeMap<String, &V3PoolSnapshot> =
+                std::collections::BTreeMap::new();
+            for pool in pools {
+                distinct
+                    .entry(pool.pool_address.to_ascii_lowercase())
+                    .or_insert(pool);
+            }
+            if distinct.len() < 2 {
+                return None;
+            }
+            let mut fee_tiers: Vec<u32> = distinct.values().map(|pool| pool.fee_tier).collect();
+            fee_tiers.sort_unstable();
+            fee_tiers.dedup();
+            let pool_addresses: Vec<String> = distinct.keys().cloned().collect();
+            let latest_observed_at_unix_secs = distinct
+                .values()
+                .map(|pool| pool.observed_at_unix_secs)
+                .max()
+                .unwrap_or_default();
+            Some(V3MarketGroup {
+                token0,
+                token1,
+                distinct_pool_count: distinct.len(),
+                fee_tiers,
+                pool_addresses,
+                latest_observed_at_unix_secs,
+            })
         })
-    }).collect();
+        .collect();
 
     Json(markets)
 }
@@ -711,18 +724,30 @@ mod tests {
         };
         record_v3_pool(&state, make_pool(1, 10, 500)).await;
         record_v3_pool(&state, make_pool(2, 10, 500)).await;
-        let response = app(state.clone()).oneshot(
-            Request::builder().uri("/api/markets/v3").body(Body::empty()).unwrap()
-        ).await.unwrap();
+        let response = app(state.clone())
+            .oneshot(
+                Request::builder()
+                    .uri("/api/markets/v3")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
         assert_eq!(response.status(), axum::http::StatusCode::OK);
         let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
         let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(value.as_array().unwrap().len(), 0);
 
         record_v3_pool(&state, make_pool(3, 11, 3000)).await;
-        let response = app(state).oneshot(
-            Request::builder().uri("/api/markets/v3").body(Body::empty()).unwrap()
-        ).await.unwrap();
+        let response = app(state)
+            .oneshot(
+                Request::builder()
+                    .uri("/api/markets/v3")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
         assert_eq!(response.status(), axum::http::StatusCode::OK);
         let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
         let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
