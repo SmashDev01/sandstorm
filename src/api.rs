@@ -2177,6 +2177,72 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn history_import_appends_valid_events_and_can_be_read_back() {
+        let path = std::env::temp_dir().join(format!(
+            "sandstorm-history-import-{}-{}.jsonl",
+            std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos()
+        ));
+        let store = HistoryStore::new(path.clone()).unwrap();
+        let state = AppState {
+            dashboard: Arc::new(RwLock::new(DashboardSnapshot::default())),
+            history: Some(Arc::new(Mutex::new(store))),
+        };
+        let response = app(state.clone()).oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/history/import")
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"events":[{"event_type":"v2_pool_snapshot","recorded_at_unix_secs":123,"data":{"pair_address":"0xabc"}}]}"#))
+                .unwrap(),
+        ).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(value["imported"], 1);
+
+        let response = app(state).oneshot(
+            Request::builder().uri("/api/history").body(Body::empty()).unwrap()
+        ).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(value["count"], 1);
+        assert_eq!(value["events"][0]["recorded_at_unix_secs"], 123);
+        let _ = fs::remove_file(path);
+    }
+
+    #[tokio::test]
+    async fn history_import_rejects_malformed_events_without_appending() {
+        let path = std::env::temp_dir().join(format!(
+            "sandstorm-history-invalid-import-{}-{}.jsonl",
+            std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos()
+        ));
+        let store = HistoryStore::new(path.clone()).unwrap();
+        let state = AppState {
+            dashboard: Arc::new(RwLock::new(DashboardSnapshot::default())),
+            history: Some(Arc::new(Mutex::new(store))),
+        };
+        let response = app(state.clone()).oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/history/import")
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"events":[{"event_type":"v2_pool_snapshot","recorded_at_unix_secs":"bad","data":{}}]}"#))
+                .unwrap(),
+        ).await.unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        let response = app(state).oneshot(
+            Request::builder().uri("/api/history").body(Body::empty()).unwrap()
+        ).await.unwrap();
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(value["count"], 0);
+        let _ = fs::remove_file(path);
+    }
+
+    #[tokio::test]
     async fn history_route_returns_persisted_pool_observations() {
         let path = std::env::temp_dir().join(format!(
             "sandstorm-history-{}-{}.jsonl",
