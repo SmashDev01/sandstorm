@@ -765,9 +765,9 @@ async fn compare_cross_protocol(
         for (index, pool) in v3_pools.iter().enumerate() {
             let calldata = encode_quote_exact_input(&route, &[pool.fee_tier], &request.amount_in)
                 .ok_or((
-                    StatusCode::BAD_REQUEST,
-                    "Could not encode discovered V3 route".to_owned(),
-                ))?;
+                StatusCode::BAD_REQUEST,
+                "Could not encode discovered V3 route".to_owned(),
+            ))?;
             let request_id = 2000_u64 + index as u64;
             let rpc_request =
                 eth_call_request(request_id, UNISWAP_V3_QUOTER_V2, &calldata).ok_or((
