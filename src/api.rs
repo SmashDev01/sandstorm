@@ -152,7 +152,9 @@ async fn quote_from_pool(
     if reserve_age > MAX_POOL_RESERVE_AGE_SECS {
         return Err((
             StatusCode::CONFLICT,
-            format!("Stored pool reserves are stale ({reserve_age}s old); wait for a fresh pool update"),
+            format!(
+                "Stored pool reserves are stale ({reserve_age}s old); wait for a fresh pool update"
+            ),
         ));
     }
 
