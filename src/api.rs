@@ -1,4 +1,5 @@
 use crate::{
+    backtest::{run_backtest, BacktestRequest, BacktestResult},
     opportunity::OpportunityCandidate,
     pool::eth_call_request,
     pool::PoolSnapshot,
@@ -79,6 +80,7 @@ pub fn app(state: AppState) -> Router {
         .route("/api/status", get(status))
         .route("/api/transactions", get(transactions))
         .route("/api/opportunities", get(opportunities))
+        .route("/api/backtest", post(backtest))
         .route("/api/pools", get(pools))
         .route("/api/pools/v3", get(v3_pools))
         .route("/api/markets/v3", get(v3_markets))
@@ -141,6 +143,14 @@ struct PoolQuoteResponse {
     token_out_decimals: Option<u8>,
     amount_in_formatted: Option<String>,
     amount_out_formatted: Option<String>,
+}
+
+async fn backtest(
+    Json(request): Json<BacktestRequest>,
+) -> Result<Json<BacktestResult>, (StatusCode, String)> {
+    run_backtest(request)
+        .map(Json)
+        .map_err(|error| (StatusCode::BAD_REQUEST, error.to_owned()))
 }
 
 async fn quote(
@@ -1603,6 +1613,28 @@ mod tests {
         AppState {
             dashboard: Arc::new(RwLock::new(DashboardSnapshot::default())),
         }
+    }
+
+    #[tokio::test]
+    async fn backtest_http_route_returns_gas_adjusted_results() {
+        let response = app(test_state())
+            .oneshot(
+                Request::post("/api/backtest")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        r#"{"safety_margin_bps":1000,"samples":[{"timestamp_unix_secs":1,"amount_in":"1000","amount_returned":"1020","gas_cost_input_token":"15"}]}"#,
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let result: BacktestResult = serde_json::from_slice(&body).unwrap();
+        assert_eq!(result.sample_count, 1);
+        assert_eq!(result.total_net_pnl, "3");
+        assert_eq!(result.profitable_samples, 1);
     }
 
     #[tokio::test]
