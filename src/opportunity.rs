@@ -130,6 +130,79 @@ fn decode_v2_swap(
     })
 }
 
+
+fn address_string(bytes: &[u8], index: usize) -> Option<String> {
+    let value = word(bytes, index)?;
+    if value[..12].iter().any(|byte| *byte != 0) { return None; }
+    Some(format!("0x{}", value[12..].iter().map(|byte| format!("{byte:02x}")).collect::<String>()))
+}
+
+fn decode_v3_packed_path(path: &[u8]) -> Option<Vec<String>> {
+    if path.len() < 43 || (path.len() - 20) % 23 != 0 { return None; }
+    let mut tokens = Vec::with_capacity((path.len() - 20) / 23 + 1);
+    let mut offset = 0;
+    loop {
+        tokens.push(format!("0x{}", path.get(offset..offset.checked_add(20)?)?.iter().map(|byte| format!("{byte:02x}")).collect::<String>()));
+        if offset + 20 == path.len() { break; }
+        offset = offset.checked_add(23)?;
+    }
+    (2..=10).contains(&tokens.len()).then_some(tokens)
+}
+
+fn decode_v3_dynamic_path(args: &[u8], exact_output: bool) -> Option<DecodedSwap> {
+    let tuple_start = word_usize(args, 0)?;
+    if tuple_start % 32 != 0 { return None; }
+    let tuple = args.get(tuple_start..)?;
+    let path_offset = word_usize(tuple, 0)?;
+    if path_offset % 32 != 0 { return None; }
+    let length_start = path_offset;
+    let length_word = tuple.get(length_start..length_start.checked_add(32)?)?;
+    if length_word[..24].iter().any(|byte| *byte != 0) { return None; }
+    let mut tail = [0_u8; 8];
+    tail.copy_from_slice(&length_word[24..]);
+    let path_len = usize::try_from(u64::from_be_bytes(tail)).ok()?;
+    let path_start = length_start.checked_add(32)?;
+    let path_end = path_start.checked_add(path_len)?;
+    let token_path = decode_v3_packed_path(tuple.get(path_start..path_end)?)?;
+    Some(DecodedSwap {
+        method: if exact_output { "exactOutput" } else { "exactInput" }.to_owned(),
+        amount_specified: uint_string(tuple, 3)?,
+        amount_limit: Some(uint_string(tuple, 4)?),
+        amount_semantics: if exact_output { "exact_output" } else { "exact_input" }.to_owned(),
+        transaction_value: None,
+        token_path: if exact_output { token_path.into_iter().rev().collect() } else { token_path },
+    })
+}
+
+fn decode_v3_single(input: &str, selector: &str) -> Option<DecodedSwap> {
+    let calldata = hex_bytes(input)?;
+    let args = calldata.get(4..)?;
+    let legacy = matches!(selector, "0x414bf389" | "0xdb3e2198");
+    let exact_output = matches!(selector, "0x5023b4df" | "0xdb3e2198");
+    let token_in = address_string(args, 0)?;
+    let token_out = address_string(args, 1)?;
+    let amount_index = if legacy { 5 } else { 4 };
+    Some(DecodedSwap {
+        method: if exact_output { "exactOutputSingle" } else { "exactInputSingle" }.to_owned(),
+        amount_specified: uint_string(args, amount_index)?,
+        amount_limit: Some(uint_string(args, amount_index + 1)?),
+        amount_semantics: if exact_output { "exact_output" } else { "exact_input" }.to_owned(),
+        transaction_value: None,
+        token_path: if exact_output { vec![token_out, token_in] } else { vec![token_in, token_out] },
+    })
+}
+
+fn decode_v3_swap(input: &str, selector: &str) -> Option<DecodedSwap> {
+    match selector {
+        "0x04e45aaf" | "0x414bf389" | "0x5023b4df" | "0xdb3e2198" => decode_v3_single(input, selector),
+        "0xb858183f" | "0x09b81346" => {
+            let calldata = hex_bytes(input)?;
+            decode_v3_dynamic_path(calldata.get(4..)?, selector == "0x09b81346")
+        }
+        _ => None,
+    }
+}
+
 /// Classifies common public swap entrypoints. A selector match is a screening
 /// signal only; it does not establish a profitable or executable opportunity.
 pub fn classify_swap_input(input: &str) -> Option<(&'static str, &'static str)> {
@@ -161,7 +234,11 @@ pub fn candidate_from_transaction(
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
             .as_millis(),
-        decoded_swap: decode_v2_swap(input, &selector, transaction_value),
+        decoded_swap: if protocol_hint == "v2-compatible-router" {
+            decode_v2_swap(input, &selector, transaction_value)
+        } else {
+            decode_v3_swap(input, &selector)
+        },
     })
 }
 
