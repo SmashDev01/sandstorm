@@ -17,7 +17,7 @@ use axum::{
 };
 use futures_util::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
-use std::sync::Arc;
+use std::{fs::{self, OpenOptions}, io::{BufRead, BufReader, Write}, path::PathBuf, sync::{Arc, Mutex}};
 use tokio::{
     io::{AsyncRead, AsyncWrite},
     sync::RwLock,
@@ -28,6 +28,46 @@ use tower_http::services::ServeDir;
 #[derive(Clone)]
 pub struct AppState {
     pub dashboard: Arc<RwLock<DashboardSnapshot>>,
+    pub history: Option<Arc<Mutex<HistoryStore>>>,
+}
+
+pub struct HistoryStore {
+    path: PathBuf,
+}
+
+impl HistoryStore {
+    pub fn new(path: PathBuf) -> Result<Self, std::io::Error> {
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        OpenOptions::new().create(true).append(true).open(&path)?;
+        Ok(Self { path })
+    }
+
+    fn append(&self, event_type: &str, data: serde_json::Value) -> Result<(), std::io::Error> {
+        let event = serde_json::json!({
+            "event_type": event_type,
+            "recorded_at_unix_secs": std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs(),
+            "data": data
+        });
+        let mut file = OpenOptions::new().create(true).append(true).open(&self.path)?;
+        writeln!(file, "{}", event)?;
+        file.flush()
+    }
+
+    fn recent(&self, limit: usize) -> Result<Vec<serde_json::Value>, std::io::Error> {
+        let file = OpenOptions::new().read(true).open(&self.path)?;
+        let reader = BufReader::new(file);
+        let mut events = Vec::new();
+        for line in reader.lines().map_while(Result::ok) {
+            if let Ok(event) = serde_json::from_str::<serde_json::Value>(&line) {
+                events.push(event);
+            }
+        }
+        let start = events.len().saturating_sub(limit.min(5000));
+        Ok(events.drain(start..).collect())
+    }
 }
 
 #[derive(Clone, Default, Serialize)]
@@ -81,6 +121,7 @@ pub fn app(state: AppState) -> Router {
         .route("/api/transactions", get(transactions))
         .route("/api/opportunities", get(opportunities))
         .route("/api/backtest", post(backtest))
+        .route("/api/history", get(history))
         .route("/api/pools", get(pools))
         .route("/api/pools/v3", get(v3_pools))
         .route("/api/markets/v3", get(v3_markets))
@@ -143,6 +184,25 @@ struct PoolQuoteResponse {
     token_out_decimals: Option<u8>,
     amount_in_formatted: Option<String>,
     amount_out_formatted: Option<String>,
+}
+
+async fn history(
+    State(state): State<AppState>,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let Some(store) = state.history else {
+        return Ok(Json(serde_json::json!({
+            "enabled": false, "count":  0, "events": [],
+            "note": "History storage is not configured."
+        })));
+    };
+    let guard = store.lock().map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "History storage lock unavailable".to_owned()))?;
+    let events = guard.recent(500).map_err(|error| (
+        StatusCode::INTERNAL_SERVER_ERROR, format!("Could not read history: {error}")
+    ))?;
+    Ok(Json(serde_json::json!({
+        "enabled": true, "count": events.len(), "events": events,
+        "note": "Observed pool snapshots only; this is not a reconstructed historical backtest."
+    })))
 }
 
 async fn backtest(
@@ -1566,6 +1626,13 @@ pub async fn record_transaction(
 }
 
 pub async fn record_pool(state: &AppState, pool: PoolSnapshot) {
+    if let Some(store) = &state.history {
+        if let Ok(store) = store.lock() {
+            if let Err(error) = store.append("uniswap_v2_pool_snapshot", serde_json::to_value(&pool).unwrap_or_default()) {
+                tracing::warn!(error = %error, "could not persist V2 pool history");
+            }
+        }
+    }
     let mut snapshot = state.dashboard.write().await;
     if snapshot.pools.iter().any(|item| {
         item.transaction_hash == pool.transaction_hash && item.pair_address == pool.pair_address
@@ -1577,6 +1644,13 @@ pub async fn record_pool(state: &AppState, pool: PoolSnapshot) {
 }
 
 pub async fn record_v3_pool(state: &AppState, pool: V3PoolSnapshot) {
+    if let Some(store) = &state.history {
+        if let Ok(store) = store.lock() {
+            if let Err(error) = store.append("uniswap_v3_pool_snapshot", serde_json::to_value(&pool).unwrap_or_default()) {
+                tracing::warn!(error = %error, "could not persist V3 pool history");
+            }
+        }
+    }
     let mut snapshot = state.dashboard.write().await;
     if snapshot.v3_pools.iter().any(|item| {
         item.transaction_hash == pool.transaction_hash && item.pool_address == pool.pool_address
@@ -1612,6 +1686,7 @@ mod tests {
     fn test_state() -> AppState {
         AppState {
             dashboard: Arc::new(RwLock::new(DashboardSnapshot::default())),
+            history: None,
         }
     }
 
