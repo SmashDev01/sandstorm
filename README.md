@@ -46,8 +46,12 @@ Railway automatically rebuilds and deploys when new commits are pushed to the co
 
 - `GET /api/status` — connection state and notification counters.
 - `GET /api/transactions` — the latest unique pending transaction hashes observed.
-- `GET /api/opportunities` — pending transactions whose calldata matches known swap-router selectors. These are screening candidates only, not verified arbitrage opportunities or profit estimates.\n- `POST /api/quote` — read-only constant-product AMM estimate. Send JSON with `amount_in`, `reserve_in`, and `reserve_out` as integer strings, plus `fee_bps` as an integer (for example, `30` for 0.30%). Returns `amount_out` as an integer string. This uses caller-supplied reserves; it does not fetch live pool state, account for token decimals, or guarantee execution.
+- `GET /api/opportunities` — pending transactions whose calldata matches known swap-router selectors. These are screening candidates only, not verified arbitrage opportunities or profit estimates.
+- `GET /api/pools` — recently discovered Uniswap V2 pair snapshots, including raw reserves, reserve block timestamp, fetch-observation time, and ERC-20 token decimals when the token contracts expose a valid `decimals()` response.
+- `POST /api/quote` — read-only constant-product AMM estimate using caller-supplied reserves. Send `amount_in`, `reserve_in`, and `reserve_out` as integer strings, plus `fee_bps` as an integer (for example, `30` for 0.30%).
+- `POST /api/quote/pool` — estimate output using a recently observed Uniswap V2 pool snapshot. Send `token_in`, `token_out`, `amount_in` (raw integer token units), and `fee_bps`. The response includes raw integer amounts, token decimal metadata, and formatted amounts when both token decimals are known. A quote is rejected when its stored pool observation is older than 120 seconds.
 
+Quotes are mathematical estimates, not executable quotes. They do not include gas, slippage protection, routing competition, token transfer taxes, or a guarantee of execution. The fee basis points are supplied by the caller and are not verified against each pair.
 ## Safety boundary
 
 Sandstorm is intentionally designed for observation, simulation, and non-predatory execution research. It does not implement victim-targeting sandwich execution.
