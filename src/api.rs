@@ -65,19 +65,42 @@ impl HistoryStore {
         file.flush()
     }
 
-    fn append_imported(&self, events: &[serde_json::Value]) -> Result<usize, std::io::Error> {
+    fn append_imported(
+        &self,
+        events: &[serde_json::Value],
+    ) -> Result<(usize, usize), std::io::Error> {
+        let existing = OpenOptions::new().read(true).open(&self.path)?;
+        let reader = BufReader::new(existing);
+        let mut seen = std::collections::HashSet::new();
+        for line in reader.lines().map_while(Result::ok) {
+            if let Ok(event) = serde_json::from_str::<serde_json::Value>(&line) {
+                let key = serde_json::to_string(&event).map_err(|error| {
+                    std::io::Error::new(std::io::ErrorKind::InvalidData, error)
+                })?;
+                seen.insert(key);
+            }
+        }
+
         let mut file = OpenOptions::new()
             .create(true)
             .append(true)
             .open(&self.path)?;
+        let mut imported = 0;
+        let mut skipped_duplicates = 0;
         for event in events {
-            let encoded = serde_json::to_vec(event)
-                .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
-            file.write_all(&encoded)?;
+            let key = serde_json::to_string(event).map_err(|error| {
+                std::io::Error::new(std::io::ErrorKind::InvalidData, error)
+            })?;
+            if !seen.insert(key) {
+                skipped_duplicates += 1;
+                continue;
+            }
+            file.write_all(key.as_bytes())?;
             file.write_all(b"\n")?;
+            imported += 1;
         }
         file.flush()?;
-        Ok(events.len())
+        Ok((imported, skipped_duplicates))
     }
 
     fn recent(&self, limit: usize) -> Result<Vec<serde_json::Value>, std::io::Error> {
@@ -344,7 +367,7 @@ async fn import_history(
             "History storage lock unavailable".to_owned(),
         )
     })?;
-    let imported = guard.append_imported(events).map_err(|error| {
+    let (imported, skipped_duplicates) = guard.append_imported(events).map_err(|error| {
         (
             StatusCode::INTERNAL_SERVER_ERROR,
             format!("Could not import history: {error}"),
@@ -352,7 +375,8 @@ async fn import_history(
     })?;
     Ok(Json(serde_json::json!({
         "imported": imported,
-        "note": "Imported events were appended; existing history was not replaced. Duplicate events are not automatically removed."
+        "skipped_duplicates": skipped_duplicates,
+        "note": "New events were appended; exact duplicate JSON events already in history or repeated in this import were skipped."
     })))
 }
 
