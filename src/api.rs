@@ -83,6 +83,7 @@ pub fn app(state: AppState) -> Router {
         .route("/api/quote", post(quote))
         .route("/api/quote/pool", post(quote_from_pool))
         .route("/api/quote/v3", post(quote_v3))
+        .route("/api/compare/v3", post(compare_v3))
         .route("/api/quote/v3/exact-output", post(quote_v3_exact_output))
         .fallback_service(ServeDir::new("dashboard").append_index_html_on_directories(true))
         .with_state(state)
@@ -302,6 +303,180 @@ async fn quote_v3(
             _ => {}
         }
     }
+}
+
+#[derive(Deserialize)]
+struct V3CompareRequest {
+    token_path: Vec<String>,
+    amount_in: String,
+    fee_routes: Vec<Vec<u32>>,
+}
+
+#[derive(Serialize)]
+struct V3ComparedRoute {
+    fee_tiers: Vec<u32>,
+    amount_out: Option<String>,
+    gas_estimate: Option<String>,
+    error: Option<String>,
+}
+
+#[derive(Serialize)]
+struct V3CompareResponse {
+    amount_in: String,
+    routes: Vec<V3ComparedRoute>,
+    best_route_index: Option<usize>,
+    comparison: &'static str,
+    quoter: &'static str,
+}
+
+async fn compare_v3(
+    Json(request): Json<V3CompareRequest>,
+) -> Result<Json<V3CompareResponse>, (StatusCode, String)> {
+    if request.fee_routes.is_empty() || request.fee_routes.len() > 8 {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "fee_routes must contain between 1 and 8 candidate routes".to_owned(),
+        ));
+    }
+    if request.fee_routes.iter().any(|fees| fees.len() != request.token_path.len().saturating_sub(1)) {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "Each fee route must contain exactly one fee tier per hop".to_owned(),
+        ));
+    }
+    let endpoint = std::env::var("ETH_WS_URL")
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+        .ok_or((
+            StatusCode::SERVICE_UNAVAILABLE,
+            "ETH_WS_URL is not configured".to_owned(),
+        ))?;
+    let (mut socket, _) = connect_async(&endpoint).await.map_err(|error| {
+        (
+            StatusCode::BAD_GATEWAY,
+            format!("RPC WebSocket connection failed: {error}"),
+        )
+    })?;
+
+    let mut routes = Vec::with_capacity(request.fee_routes.len());
+    for (index, fees) in request.fee_routes.iter().enumerate() {
+        let calldata = encode_quote_exact_input(&request.token_path, fees, &request.amount_in)
+            .ok_or((
+                StatusCode::BAD_REQUEST,
+                "Invalid token path, fee tier, or amount_in".to_owned(),
+            ))?;
+        let request_id = 1000_u64 + index as u64;
+        let rpc_request = eth_call_request(request_id, UNISWAP_V3_QUOTER_V2, &calldata).ok_or((
+            StatusCode::BAD_REQUEST,
+            "Could not construct QuoterV2 eth_call".to_owned(),
+        ))?;
+        socket
+            .send(Message::Text(rpc_request.to_string().into()))
+            .await
+            .map_err(|error| {
+                (
+                    StatusCode::BAD_GATEWAY,
+                    format!("RPC request failed: {error}"),
+                )
+            })?;
+
+        loop {
+            let message = socket
+                .next()
+                .await
+                .ok_or((
+                    StatusCode::BAD_GATEWAY,
+                    "RPC WebSocket closed before comparison completed".to_owned(),
+                ))?
+                .map_err(|error| {
+                    (
+                        StatusCode::BAD_GATEWAY,
+                        format!("RPC response failed: {error}"),
+                    )
+                })?;
+            match message {
+                Message::Text(text) => {
+                    let response: serde_json::Value =
+                        serde_json::from_str(&text).map_err(|error| {
+                            (
+                                StatusCode::BAD_GATEWAY,
+                                format!("Invalid RPC JSON: {error}"),
+                            )
+                        })?;
+                    if response.get("id").and_then(serde_json::Value::as_u64)
+                        != Some(request_id)
+                    {
+                        continue;
+                    }
+                    if let Some(error) = response.get("error") {
+                        routes.push(V3ComparedRoute {
+                            fee_tiers: fees.clone(),
+                            amount_out: None,
+                            gas_estimate: None,
+                            error: Some(error.to_string()),
+                        });
+                    } else if let Some(result) =
+                        response.get("result").and_then(serde_json::Value::as_str)
+                    {
+                        if let Some((amount_out, gas_estimate)) =
+                            decode_quote_exact_input(result)
+                        {
+                            routes.push(V3ComparedRoute {
+                                fee_tiers: fees.clone(),
+                                amount_out: Some(amount_out),
+                                gas_estimate: Some(gas_estimate),
+                                error: None,
+                            });
+                        } else {
+                            routes.push(V3ComparedRoute {
+                                fee_tiers: fees.clone(),
+                                amount_out: None,
+                                gas_estimate: None,
+                                error: Some("Malformed QuoterV2 response".to_owned()),
+                            });
+                        }
+                    } else {
+                        routes.push(V3ComparedRoute {
+                            fee_tiers: fees.clone(),
+                            amount_out: None,
+                            gas_estimate: None,
+                            error: Some("RPC response has no result".to_owned()),
+                        });
+                    }
+                    break;
+                }
+                Message::Ping(payload) => {
+                    socket.send(Message::Pong(payload)).await.map_err(|error| {
+                        (StatusCode::BAD_GATEWAY, format!("RPC pong failed: {error}"))
+                    })?;
+                }
+                Message::Close(_) => {
+                    return Err((
+                        StatusCode::BAD_GATEWAY,
+                        "RPC WebSocket closed before comparison completed".to_owned(),
+                    ));
+                }
+                _ => {}
+            }
+        }
+    }
+
+    let best_route_index = routes
+        .iter()
+        .enumerate()
+        .filter_map(|(index, route)| {
+            route.amount_out.as_ref()?.parse::<u128>().ok().map(|amount| (index, amount))
+        })
+        .max_by_key(|(_, amount)| *amount)
+        .map(|(index, _)| index);
+
+    Ok(Json(V3CompareResponse {
+        amount_in: request.amount_in,
+        routes,
+        best_route_index,
+        comparison: "gross_output_only_excludes_gas_costs_and_execution_risk",
+        quoter: UNISWAP_V3_QUOTER_V2,
+    }))
 }
 
 #[derive(Deserialize)]
