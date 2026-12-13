@@ -970,10 +970,80 @@ fn default_rpc_zero() -> String {
 
 #[derive(Serialize)]
 struct TransactionGasEstimateResponse {
+    call_result: String,
     gas_estimate: String,
     model: &'static str,
     block_tag: &'static str,
     note: &'static str,
+}
+
+async fn rpc_transaction_eth_call<S>(
+    socket: &mut WebSocketStream<S>,
+    request_id: u64,
+    from: &str,
+    to: &str,
+    data: &str,
+    value: &str,
+) -> Result<String, (StatusCode, String)>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    let rpc_request = serde_json::json!({
+        "jsonrpc": "2.0",
+        "id": request_id,
+        "method": "eth_call",
+        "params": [{
+            "from": from,
+            "to": to,
+            "data": data,
+            "value": value
+        }, "latest"]
+    });
+    socket.send(Message::Text(rpc_request.to_string().into())).await.map_err(|error| (
+        StatusCode::BAD_GATEWAY,
+        format!("eth_call request failed: {error}"),
+    ))?;
+    loop {
+        let message = socket.next().await.ok_or((
+            StatusCode::BAD_GATEWAY,
+            "RPC closed before eth_call response".to_owned(),
+        ))?.map_err(|error| (
+            StatusCode::BAD_GATEWAY,
+            format!("eth_call response failed: {error}"),
+        ))?;
+        match message {
+            Message::Text(text) => {
+                let response: serde_json::Value = serde_json::from_str(&text).map_err(|error| (
+                    StatusCode::BAD_GATEWAY,
+                    format!("Invalid eth_call JSON: {error}"),
+                ))?;
+                if response.get("id").and_then(serde_json::Value::as_u64) != Some(request_id) {
+                    continue;
+                }
+                if let Some(error) = response.get("error") {
+                    return Err((
+                        StatusCode::UNPROCESSABLE_ENTITY,
+                        format!("Transaction eth_call reverted or was rejected: {error}"),
+                    ));
+                }
+                return response.get("result").and_then(serde_json::Value::as_str)
+                    .map(str::to_owned)
+                    .ok_or((
+                        StatusCode::BAD_GATEWAY,
+                        "eth_call response omitted its result".to_owned(),
+                    ));
+            }
+            Message::Ping(payload) => socket.send(Message::Pong(payload)).await.map_err(|error| (
+                StatusCode::BAD_GATEWAY,
+                format!("eth_call pong failed: {error}"),
+            ))?,
+            Message::Close(_) => return Err((
+                StatusCode::BAD_GATEWAY,
+                "RPC closed during eth_call".to_owned(),
+            )),
+            _ => {}
+        }
+    }
 }
 
 async fn estimate_transaction_gas(
@@ -1027,6 +1097,14 @@ async fn estimate_transaction_gas(
             format!("RPC WebSocket connection failed: {error}"),
         )
     })?;
+    let call_result = rpc_transaction_eth_call(
+        &mut socket,
+        9600,
+        &request.from,
+        &request.to,
+        &request.data,
+        &request.value,
+    ).await?;
     let rpc_request = serde_json::json!({
         "jsonrpc": "2.0",
         "id": 9601_u64,
@@ -1095,6 +1173,7 @@ async fn estimate_transaction_gas(
                     },
                 )?;
                 return Ok(Json(TransactionGasEstimateResponse {
+                    call_result,
                     gas_estimate: gas.to_string(),
                     model: "ethereum_eth_estimateGas",
                     block_tag: "latest",
