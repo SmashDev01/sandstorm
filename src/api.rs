@@ -143,10 +143,16 @@ async fn quote_from_pool(
         ))?;
 
     let reserve0 = pool.reserve0.parse::<u128>().map_err(|_| {
-        (StatusCode::BAD_REQUEST, "Stored reserve0 is invalid".to_owned())
+        (
+            StatusCode::BAD_REQUEST,
+            "Stored reserve0 is invalid".to_owned(),
+        )
     })?;
     let reserve1 = pool.reserve1.parse::<u128>().map_err(|_| {
-        (StatusCode::BAD_REQUEST, "Stored reserve1 is invalid".to_owned())
+        (
+            StatusCode::BAD_REQUEST,
+            "Stored reserve1 is invalid".to_owned(),
+        )
     })?;
     let (reserve_in, reserve_out) = if request.token_in.eq_ignore_ascii_case(&pool.token0) {
         (reserve0, reserve1)
@@ -158,16 +164,13 @@ async fn quote_from_pool(
             "Token direction does not match the discovered pair".to_owned(),
         ));
     };
-    let amount_out = constant_product_amount_out(
-        amount_in,
-        reserve_in,
-        reserve_out,
-        request.fee_bps,
-    )
-    .ok_or((
-        StatusCode::BAD_REQUEST,
-        "Invalid quote inputs or arithmetic overflow".to_owned(),
-    ))?;
+    let amount_out =
+        constant_product_amount_out(amount_in, reserve_in, reserve_out, request.fee_bps).ok_or(
+            (
+                StatusCode::BAD_REQUEST,
+                "Invalid quote inputs or arithmetic overflow".to_owned(),
+            ),
+        )?;
 
     Ok(Json(PoolQuoteResponse {
         amount_out: amount_out.to_string(),
