@@ -1,0 +1,130 @@
+use tiny_keccak::{Hasher, Keccak};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExecutorRoute {
+    V2ThenV3,
+    V3ThenV2,
+}
+
+fn valid_address(value: &str) -> bool {
+    value.len() == 42
+        && value.starts_with("0x")
+        && value[2..].bytes().all(|byte| byte.is_ascii_hexdigit())
+        && value[2..].bytes().any(|byte| byte != b'0')
+}
+
+fn address_word(value: &str) -> Option<[u8; 32]> {
+    if !valid_address(value) {
+        return None;
+    }
+    let mut word = [0_u8; 32];
+    for (index, pair) in value[2..].as_bytes().chunks_exact(2).enumerate() {
+        let hex = std::str::from_utf8(pair).ok()?;
+        word[12 + index] = u8::from_str_radix(hex, 16).ok()?;
+    }
+    Some(word)
+}
+
+fn uint_word(value: u128) -> [u8; 32] {
+    let mut word = [0_u8; 32];
+    word[16..].copy_from_slice(&value.to_be_bytes());
+    word
+}
+
+/// ABI-encode the fixed, typed executor call. This creates unsigned calldata only.
+pub fn encode_executor_calldata(
+    route: ExecutorRoute,
+    v2_router: &str,
+    v3_router: &str,
+    token_in: &str,
+    intermediate_token: &str,
+    v3_fee: u32,
+    amount_in: u128,
+    min_intermediate_out: u128,
+    min_final_out: u128,
+    min_profit: u128,
+    deadline: u128,
+) -> Option<String> {
+    if v3_fee > 0x00ff_ffff
+        || amount_in == 0
+        || min_intermediate_out == 0
+        || min_final_out == 0
+        || deadline == 0
+    {
+        return None;
+    }
+    let signature = match route {
+        ExecutorRoute::V2ThenV3 =>
+            "executeV2ThenV3(address,address,address,address,uint24,uint256,uint256,uint256,uint256,uint256)",
+        ExecutorRoute::V3ThenV2 =>
+            "executeV3ThenV2(address,address,address,address,uint24,uint256,uint256,uint256,uint256,uint256)",
+    };
+    let mut hasher = Keccak::v256();
+    hasher.update(signature.as_bytes());
+    let mut hash = [0_u8; 32];
+    hasher.finalize(&mut hash);
+
+    let mut bytes = Vec::with_capacity(4 + 32 * 10);
+    bytes.extend_from_slice(&hash[..4]);
+    for address in [v2_router, v3_router, token_in, intermediate_token] {
+        bytes.extend_from_slice(&address_word(address)?);
+    }
+    for value in [
+        u128::from(v3_fee),
+        amount_in,
+        min_intermediate_out,
+        min_final_out,
+        min_profit,
+        deadline,
+    ] {
+        bytes.extend_from_slice(&uint_word(value));
+    }
+    let mut encoded = String::with_capacity(2 + bytes.len() * 2);
+    encoded.push_str("0x");
+    for byte in bytes {
+        use std::fmt::Write as _;
+        write!(&mut encoded, "{byte:02x}").ok()?;
+    }
+    Some(encoded)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const A: &str = "0x1111111111111111111111111111111111111111";
+    const B: &str = "0x2222222222222222222222222222222222222222";
+    const C: &str = "0x3333333333333333333333333333333333333333";
+    const D: &str = "0x4444444444444444444444444444444444444444";
+
+    #[test]
+    fn encodes_both_typed_executor_routes_with_expected_calldata_length() {
+        for route in [ExecutorRoute::V2ThenV3, ExecutorRoute::V3ThenV2] {
+            let data = encode_executor_calldata(route, A, B, C, D, 3000, 100, 110, 105, 5, 999)
+                .unwrap();
+            assert_eq!(data.len(), 2 + 4 * 2 + 10 * 64);
+            assert!(data.starts_with("0x"));
+        }
+    }
+
+    #[test]
+    fn rejects_invalid_addresses_and_zero_swap_bounds() {
+        assert!(encode_executor_calldata(
+            ExecutorRoute::V2ThenV3, "0x1234", B, C, D, 3000, 100, 110, 105, 5, 999
+        ).is_none());
+        assert!(encode_executor_calldata(
+            ExecutorRoute::V2ThenV3, A, B, C, D, 3000, 100, 0, 105, 5, 999
+        ).is_none());
+    }
+
+    #[test]
+    fn uses_distinct_selectors_for_each_execution_order() {
+        let v2_first = encode_executor_calldata(
+            ExecutorRoute::V2ThenV3, A, B, C, D, 3000, 100, 110, 105, 5, 999
+        ).unwrap();
+        let v3_first = encode_executor_calldata(
+            ExecutorRoute::V3ThenV2, A, B, C, D, 3000, 100, 110, 105, 5, 999
+        ).unwrap();
+        assert_ne!(&v2_first[..10], &v3_first[..10]);
+    }
+}
