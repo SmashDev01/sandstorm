@@ -649,15 +649,12 @@ async fn compare_cross_protocol(
     State(state): State<AppState>,
     Json(request): Json<CrossProtocolCompareRequest>,
 ) -> Result<Json<CrossProtocolCompareResponse>, (StatusCode, String)> {
-    let amount_in = request
-        .amount_in
-        .parse::<u128>()
-        .map_err(|_| {
-            (
-                StatusCode::BAD_REQUEST,
-                "amount_in must be a positive integer string".to_owned(),
-            )
-        })?;
+    let amount_in = request.amount_in.parse::<u128>().map_err(|_| {
+        (
+            StatusCode::BAD_REQUEST,
+            "amount_in must be a positive integer string".to_owned(),
+        )
+    })?;
     if amount_in == 0 || request.v2_fee_bps >= 10_000 {
         return Err((
             StatusCode::BAD_REQUEST,
@@ -687,9 +684,7 @@ async fn compare_cross_protocol(
                 || (pool.token_in.eq_ignore_ascii_case(&request.token_out)
                     && pool.token_out.eq_ignore_ascii_case(&request.token_in))
         })
-        .filter(|pool| {
-            now.saturating_sub(pool.observed_at_unix_secs) <= MAX_POOL_RESERVE_AGE_SECS
-        })
+        .filter(|pool| now.saturating_sub(pool.observed_at_unix_secs) <= MAX_POOL_RESERVE_AGE_SECS)
         .max_by_key(|pool| pool.observed_at_unix_secs)
         .cloned()
         .ok_or((
@@ -710,23 +705,23 @@ async fn compare_cross_protocol(
             "Stored V2 reserve1 is invalid".to_owned(),
         )
     })?;
-    let (reserve_in, reserve_out) =
-        if request.token_in.eq_ignore_ascii_case(&v2_pool.token0) {
-            (reserve0, reserve1)
-        } else if request.token_out.eq_ignore_ascii_case(&v2_pool.token0) {
-            (reserve1, reserve0)
-        } else {
-            return Err((
-                StatusCode::BAD_GATEWAY,
-                "Stored V2 pool token orientation is inconsistent".to_owned(),
-            ));
-        };
+    let (reserve_in, reserve_out) = if request.token_in.eq_ignore_ascii_case(&v2_pool.token0) {
+        (reserve0, reserve1)
+    } else if request.token_out.eq_ignore_ascii_case(&v2_pool.token0) {
+        (reserve1, reserve0)
+    } else {
+        return Err((
+            StatusCode::BAD_GATEWAY,
+            "Stored V2 pool token orientation is inconsistent".to_owned(),
+        ));
+    };
     let v2_amount_out =
-        constant_product_amount_out(amount_in, reserve_in, reserve_out, request.v2_fee_bps)
-            .ok_or((
+        constant_product_amount_out(amount_in, reserve_in, reserve_out, request.v2_fee_bps).ok_or(
+            (
                 StatusCode::BAD_REQUEST,
                 "V2 quote inputs are invalid or arithmetic overflowed".to_owned(),
-            ))?;
+            ),
+        )?;
     let v2 = CrossProtocolV2Quote {
         pool_address: v2_pool.pair_address.clone(),
         amount_out: v2_amount_out.to_string(),
@@ -774,8 +769,8 @@ async fn compare_cross_protocol(
                     "Could not encode discovered V3 route".to_owned(),
                 ))?;
             let request_id = 2000_u64 + index as u64;
-            let rpc_request = eth_call_request(request_id, UNISWAP_V3_QUOTER_V2, &calldata)
-                .ok_or((
+            let rpc_request =
+                eth_call_request(request_id, UNISWAP_V3_QUOTER_V2, &calldata).ok_or((
                     StatusCode::BAD_REQUEST,
                     "Could not construct QuoterV2 eth_call".to_owned(),
                 ))?;
@@ -858,12 +853,9 @@ async fn compare_cross_protocol(
                         break;
                     }
                     Message::Ping(payload) => {
-                        socket
-                            .send(Message::Pong(payload))
-                            .await
-                            .map_err(|error| {
-                                (StatusCode::BAD_GATEWAY, format!("RPC pong failed: {error}"))
-                            })?
+                        socket.send(Message::Pong(payload)).await.map_err(|error| {
+                            (StatusCode::BAD_GATEWAY, format!("RPC pong failed: {error}"))
+                        })?
                     }
                     Message::Close(_) => {
                         return Err((
