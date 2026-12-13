@@ -18,11 +18,22 @@ fn address_word(value: &str) -> Option<[u8; 32]> {
         return None;
     }
     let mut word = [0_u8; 32];
-    for (index, pair) in value[2..].as_bytes().chunks_exact(2).enumerate() {
-        let hex = std::str::from_utf8(pair).ok()?;
-        word[12 + index] = u8::from_str_radix(hex, 16).ok()?;
+    let bytes = value.as_bytes();
+    for index in 0..20 {
+        let high = hex_nibble(bytes[2 + index * 2])?;
+        let low = hex_nibble(bytes[3 + index * 2])?;
+        word[12 + index] = (high << 4) | low;
     }
     Some(word)
+}
+
+fn hex_nibble(byte: u8) -> Option<u8> {
+    match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        b'A'..=b'F' => Some(byte - b'A' + 10),
+        _ => None,
+    }
 }
 
 fn uint_word(value: u128) -> [u8; 32] {
@@ -32,6 +43,8 @@ fn uint_word(value: u128) -> [u8; 32] {
 }
 
 /// ABI-encode the fixed, typed executor call. This creates unsigned calldata only.
+// Mirrors the fixed Solidity ABI call argument list.
+#[allow(clippy::too_many_arguments)]
 pub fn encode_executor_calldata(
     route: ExecutorRoute,
     v2_router: &str,
