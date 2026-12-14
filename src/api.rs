@@ -218,7 +218,10 @@ pub fn app(state: AppState) -> Router {
             post(simulate_cross_venue_arbitrage),
         )
         .route("/api/quote/v3/exact-output", post(quote_v3_exact_output))
-        .route("/api/executor/contract-status", post(executor_contract_status))
+        .route(
+            "/api/executor/contract-status",
+            post(executor_contract_status),
+        )
         .route("/api/executor/calldata", post(executor_calldata))
         .route("/api/gas/estimate", post(estimate_transaction_gas))
         .fallback_service(
@@ -1107,7 +1110,10 @@ async fn executor_contract_status(
             "ETH_WS_URL is not configured".to_owned(),
         ))?;
     let (mut socket, _) = connect_async(&endpoint).await.map_err(|error| {
-        (StatusCode::BAD_GATEWAY, format!("RPC WebSocket connection failed: {error}"))
+        (
+            StatusCode::BAD_GATEWAY,
+            format!("RPC WebSocket connection failed: {error}"),
+        )
     })?;
     let chain_request = serde_json::json!({
         "jsonrpc": "2.0",
@@ -1115,30 +1121,54 @@ async fn executor_contract_status(
         "method": "eth_chainId",
         "params": []
     });
-    socket.send(Message::Text(chain_request.to_string().into())).await.map_err(|error| {
-        (StatusCode::BAD_GATEWAY, format!("eth_chainId request failed: {error}"))
-    })?;
-    loop {
-        let message = socket.next().await.ok_or((
-            StatusCode::BAD_GATEWAY,
-            "RPC closed before eth_chainId response".to_owned(),
-        ))?.map_err(|error| {
-            (StatusCode::BAD_GATEWAY, format!("eth_chainId response failed: {error}"))
+    socket
+        .send(Message::Text(chain_request.to_string().into()))
+        .await
+        .map_err(|error| {
+            (
+                StatusCode::BAD_GATEWAY,
+                format!("eth_chainId request failed: {error}"),
+            )
         })?;
+    loop {
+        let message = socket
+            .next()
+            .await
+            .ok_or((
+                StatusCode::BAD_GATEWAY,
+                "RPC closed before eth_chainId response".to_owned(),
+            ))?
+            .map_err(|error| {
+                (
+                    StatusCode::BAD_GATEWAY,
+                    format!("eth_chainId response failed: {error}"),
+                )
+            })?;
         match message {
             Message::Text(text) => {
                 let response: serde_json::Value = serde_json::from_str(&text).map_err(|error| {
-                    (StatusCode::BAD_GATEWAY, format!("Invalid eth_chainId JSON: {error}"))
+                    (
+                        StatusCode::BAD_GATEWAY,
+                        format!("Invalid eth_chainId JSON: {error}"),
+                    )
                 })?;
                 if response.get("id").and_then(serde_json::Value::as_u64) != Some(9700) {
                     continue;
                 }
-                let raw = response.get("result").and_then(serde_json::Value::as_str).ok_or((
-                    StatusCode::BAD_GATEWAY,
-                    "eth_chainId response omitted its result".to_owned(),
-                ))?;
+                let raw = response
+                    .get("result")
+                    .and_then(serde_json::Value::as_str)
+                    .ok_or((
+                        StatusCode::BAD_GATEWAY,
+                        "eth_chainId response omitted its result".to_owned(),
+                    ))?;
                 let chain_id = u64::from_str_radix(raw.strip_prefix("0x").unwrap_or(raw), 16)
-                    .map_err(|_| (StatusCode::BAD_GATEWAY, "Invalid eth_chainId quantity".to_owned()))?;
+                    .map_err(|_| {
+                        (
+                            StatusCode::BAD_GATEWAY,
+                            "Invalid eth_chainId quantity".to_owned(),
+                        )
+                    })?;
                 if chain_id != 1 {
                     return Err((
                         StatusCode::PRECONDITION_FAILED,
@@ -1147,13 +1177,16 @@ async fn executor_contract_status(
                 }
                 break;
             }
-            Message::Ping(payload) => socket.send(Message::Pong(payload)).await.map_err(|error| {
-                (StatusCode::BAD_GATEWAY, format!("RPC pong failed: {error}"))
-            })?,
-            Message::Close(_) => return Err((
-                StatusCode::BAD_GATEWAY,
-                "RPC closed during eth_chainId".to_owned(),
-            )),
+            Message::Ping(payload) => socket
+                .send(Message::Pong(payload))
+                .await
+                .map_err(|error| (StatusCode::BAD_GATEWAY, format!("RPC pong failed: {error}")))?,
+            Message::Close(_) => {
+                return Err((
+                    StatusCode::BAD_GATEWAY,
+                    "RPC closed during eth_chainId".to_owned(),
+                ))
+            }
             _ => {}
         }
     }
@@ -1164,36 +1197,62 @@ async fn executor_contract_status(
         "method": "eth_getCode",
         "params": [address, "latest"]
     });
-    socket.send(Message::Text(rpc_request.to_string().into())).await.map_err(|error| {
-        (StatusCode::BAD_GATEWAY, format!("eth_getCode request failed: {error}"))
-    })?;
+    socket
+        .send(Message::Text(rpc_request.to_string().into()))
+        .await
+        .map_err(|error| {
+            (
+                StatusCode::BAD_GATEWAY,
+                format!("eth_getCode request failed: {error}"),
+            )
+        })?;
 
     loop {
-        let message = socket.next().await.ok_or((
-            StatusCode::BAD_GATEWAY,
-            "RPC closed before eth_getCode response".to_owned(),
-        ))?.map_err(|error| {
-            (StatusCode::BAD_GATEWAY, format!("eth_getCode response failed: {error}"))
-        })?;
+        let message = socket
+            .next()
+            .await
+            .ok_or((
+                StatusCode::BAD_GATEWAY,
+                "RPC closed before eth_getCode response".to_owned(),
+            ))?
+            .map_err(|error| {
+                (
+                    StatusCode::BAD_GATEWAY,
+                    format!("eth_getCode response failed: {error}"),
+                )
+            })?;
         match message {
             Message::Text(text) => {
                 let response: serde_json::Value = serde_json::from_str(&text).map_err(|error| {
-                    (StatusCode::BAD_GATEWAY, format!("Invalid eth_getCode JSON: {error}"))
+                    (
+                        StatusCode::BAD_GATEWAY,
+                        format!("Invalid eth_getCode JSON: {error}"),
+                    )
                 })?;
                 if response.get("id").and_then(serde_json::Value::as_u64) != Some(9701) {
                     continue;
                 }
                 if let Some(error) = response.get("error") {
-                    return Err((StatusCode::BAD_GATEWAY, format!("eth_getCode RPC error: {error}")));
+                    return Err((
+                        StatusCode::BAD_GATEWAY,
+                        format!("eth_getCode RPC error: {error}"),
+                    ));
                 }
-                let code = response.get("result").and_then(serde_json::Value::as_str).ok_or((
-                    StatusCode::BAD_GATEWAY,
-                    "eth_getCode response omitted bytecode".to_owned(),
-                ))?;
-                if !code.starts_with("0x") || code.len() % 2 != 0
+                let code = response
+                    .get("result")
+                    .and_then(serde_json::Value::as_str)
+                    .ok_or((
+                        StatusCode::BAD_GATEWAY,
+                        "eth_getCode response omitted bytecode".to_owned(),
+                    ))?;
+                if !code.starts_with("0x")
+                    || code.len() % 2 != 0
                     || !code[2..].bytes().all(|byte| byte.is_ascii_hexdigit())
                 {
-                    return Err((StatusCode::BAD_GATEWAY, "RPC returned malformed bytecode".to_owned()));
+                    return Err((
+                        StatusCode::BAD_GATEWAY,
+                        "RPC returned malformed bytecode".to_owned(),
+                    ));
                 }
                 let deployed = code.len() > 2 && code[2..].bytes().any(|byte| byte != b'0');
                 return Ok(Json(ExecutorContractStatusResponse {
@@ -1209,13 +1268,16 @@ async fn executor_contract_status(
                     warning: "Bytecode presence alone does not prove this is the Sandstorm executor, that it is safe, or that it is configured correctly. This check is read-only and sends no transaction."
                 }));
             }
-            Message::Ping(payload) => socket.send(Message::Pong(payload)).await.map_err(|error| {
-                (StatusCode::BAD_GATEWAY, format!("RPC pong failed: {error}"))
-            })?,
-            Message::Close(_) => return Err((
-                StatusCode::BAD_GATEWAY,
-                "RPC closed during eth_getCode".to_owned(),
-            )),
+            Message::Ping(payload) => socket
+                .send(Message::Pong(payload))
+                .await
+                .map_err(|error| (StatusCode::BAD_GATEWAY, format!("RPC pong failed: {error}")))?,
+            Message::Close(_) => {
+                return Err((
+                    StatusCode::BAD_GATEWAY,
+                    "RPC closed during eth_getCode".to_owned(),
+                ))
+            }
             _ => {}
         }
     }
