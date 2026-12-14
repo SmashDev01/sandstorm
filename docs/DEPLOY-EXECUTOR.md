@@ -20,12 +20,15 @@ Set a testnet RPC URL and a fresh test wallet address. The constructor takes the
 ```sh
 export ETH_RPC_URL="YOUR_TESTNET_RPC_URL"
 export DEPLOYER_ADDRESS="YOUR_TEST_WALLET_ADDRESS"
+read -rsp "Test wallet private key: " DEPLOYER_PRIVATE_KEY; echo
+export DEPLOYER_PRIVATE_KEY
 ```
 
 After reviewing the compiled source and confirming the wallet is funded with testnet ETH for gas, deploy to the test network:
 
 ```sh
-forge create --rpc-url "$ETH_RPC_URL" --broadcast --constructor-args "$DEPLOYER_ADDRESS" contracts/SandstormArbitrageExecutor.sol:SandstormArbitrageExecutor
+forge create --rpc-url "$ETH_RPC_URL" --private-key "$DEPLOYER_PRIVATE_KEY" --broadcast --constructor-args "$DEPLOYER_ADDRESS" contracts/SandstormArbitrageExecutor.sol:SandstormArbitrageExecutor
+unset DEPLOYER_PRIVATE_KEY
 ```
 
 Foundry prints the deployer, deployed contract address, and transaction hash. Save all three. The address is the contract instance; it cannot be known before deployment.
