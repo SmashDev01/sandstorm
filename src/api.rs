@@ -1109,6 +1109,55 @@ async fn executor_contract_status(
     let (mut socket, _) = connect_async(&endpoint).await.map_err(|error| {
         (StatusCode::BAD_GATEWAY, format!("RPC WebSocket connection failed: {error}"))
     })?;
+    let chain_request = serde_json::json!({
+        "jsonrpc": "2.0",
+        "id": 9700_u64,
+        "method": "eth_chainId",
+        "params": []
+    });
+    socket.send(Message::Text(chain_request.to_string().into())).await.map_err(|error| {
+        (StatusCode::BAD_GATEWAY, format!("eth_chainId request failed: {error}"))
+    })?;
+    loop {
+        let message = socket.next().await.ok_or((
+            StatusCode::BAD_GATEWAY,
+            "RPC closed before eth_chainId response".to_owned(),
+        ))?.map_err(|error| {
+            (StatusCode::BAD_GATEWAY, format!("eth_chainId response failed: {error}"))
+        })?;
+        match message {
+            Message::Text(text) => {
+                let response: serde_json::Value = serde_json::from_str(&text).map_err(|error| {
+                    (StatusCode::BAD_GATEWAY, format!("Invalid eth_chainId JSON: {error}"))
+                })?;
+                if response.get("id").and_then(serde_json::Value::as_u64) != Some(9700) {
+                    continue;
+                }
+                let raw = response.get("result").and_then(serde_json::Value::as_str).ok_or((
+                    StatusCode::BAD_GATEWAY,
+                    "eth_chainId response omitted its result".to_owned(),
+                ))?;
+                let chain_id = u64::from_str_radix(raw.strip_prefix("0x").unwrap_or(raw), 16)
+                    .map_err(|_| (StatusCode::BAD_GATEWAY, "Invalid eth_chainId quantity".to_owned()))?;
+                if chain_id != 1 {
+                    return Err((
+                        StatusCode::PRECONDITION_FAILED,
+                        format!("Executor status endpoint is mainnet-only; RPC reports chain ID {chain_id}."),
+                    ));
+                }
+                break;
+            }
+            Message::Ping(payload) => socket.send(Message::Pong(payload)).await.map_err(|error| {
+                (StatusCode::BAD_GATEWAY, format!("RPC pong failed: {error}"))
+            })?,
+            Message::Close(_) => return Err((
+                StatusCode::BAD_GATEWAY,
+                "RPC closed during eth_chainId".to_owned(),
+            )),
+            _ => {}
+        }
+    }
+
     let rpc_request = serde_json::json!({
         "jsonrpc": "2.0",
         "id": 9701_u64,
