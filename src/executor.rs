@@ -62,7 +62,10 @@ pub fn encode_executor_calldata(
         || amount_in == 0
         || min_intermediate_out == 0
         || min_final_out == 0
+        || min_profit == 0
         || deadline == 0
+        || token_in.eq_ignore_ascii_case(intermediate_token)
+        || v2_router.eq_ignore_ascii_case(v3_router)
     {
         return None;
     }
@@ -191,6 +194,19 @@ mod tests {
         assert_eq!(&v2_first[74..138], format!("{:0>64}", &B[2..]).as_str());
         assert_eq!(&v3_first[10..74], format!("{:0>64}", &B[2..]).as_str());
         assert_eq!(&v3_first[74..138], format!("{:0>64}", &A[2..]).as_str());
+    }
+
+    #[test]
+    fn rejects_same_token_pair_same_router_and_zero_profit_floor() {
+        assert!(encode_executor_calldata(
+            ExecutorRoute::V2ThenV3, A, B, C, C, 3000, 100, 110, 105, 5, 999
+        ).is_none());
+        assert!(encode_executor_calldata(
+            ExecutorRoute::V2ThenV3, A, A, C, D, 3000, 100, 110, 105, 5, 999
+        ).is_none());
+        assert!(encode_executor_calldata(
+            ExecutorRoute::V2ThenV3, A, B, C, D, 3000, 100, 110, 105, 0, 999
+        ).is_none());
     }
 
     #[test]
