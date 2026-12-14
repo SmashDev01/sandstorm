@@ -30,9 +30,8 @@ contract SandstormMainnetForkTest {
         bytes4 selector;
         assembly { selector := mload(add(reason, 32)) }
         require(
-            selector == SandstormArbitrageExecutor.InsufficientProfit.selector ||
-            selector == SandstormArbitrageExecutor.SwapFailed.selector,
-            "did not reach an execution safety guard; real router integration failed"
+            selector == SandstormArbitrageExecutor.InsufficientProfit.selector,
+            "both router swaps did not complete and reach the minimum-profit guard"
         );
     }
 
