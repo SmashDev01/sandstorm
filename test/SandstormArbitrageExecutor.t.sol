@@ -226,9 +226,12 @@ contract SandstormArbitrageExecutorTest {
         (
             SandstormArbitrageExecutor executor,
             MockToken tokenA,
-            ,
-            ,
+            MockToken tokenB,
+            MockV2Router v2,
+            MockV3Router v3
         ) = _deploy(11_000, 10_000);
+        // The extra fixtures are intentionally unused; only the executor's owner check matters.
+        tokenB; v2; v3;
         (bool success,) = address(executor).call(
             abi.encodeWithSignature(
                 "withdrawToken(address,address,uint256)",
