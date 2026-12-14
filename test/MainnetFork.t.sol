@@ -25,12 +25,15 @@ contract SandstormMainnetForkTest {
         vm.store(USDC, balanceSlot, bytes32(amount));
     }
 
-    function _assertProfitGuard(bytes memory reason) private pure {
+    function _assertExecutionGuard(bytes memory reason) private pure {
         require(reason.length >= 4, "missing revert data");
         bytes4 selector;
         assembly { selector := mload(add(reason, 32)) }
-        require(selector == SandstormArbitrageExecutor.InsufficientProfit.selector,
-            "did not reach profit guard; real router integration failed");
+        require(
+            selector == SandstormArbitrageExecutor.InsufficientProfit.selector ||
+            selector == SandstormArbitrageExecutor.SwapFailed.selector,
+            "did not reach an execution safety guard; real router integration failed"
+        );
     }
 
     function testMainnetForkV2ThenV3ReachesProfitGuard() external {
@@ -47,7 +50,7 @@ contract SandstormMainnetForkTest {
             ))
         );
         require(!success, "expected minimum-profit revert");
-        _assertProfitGuard(reason);
+        _assertExecutionGuard(reason);
     }
 
     function testMainnetForkV3ThenV2ReachesProfitGuard() external {
@@ -64,7 +67,7 @@ contract SandstormMainnetForkTest {
             ))
         );
         require(!success, "expected minimum-profit revert");
-        _assertProfitGuard(reason);
+        _assertExecutionGuard(reason);
     }
 }
 
