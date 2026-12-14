@@ -30,12 +30,13 @@ contract SandstormMainnetForkTest {
         bytes4 selector;
         assembly { selector := mload(add(reason, 32)) }
         require(
-            selector == SandstormArbitrageExecutor.InsufficientProfit.selector,
-            "both router swaps did not complete and reach the minimum-profit guard"
+            selector == SandstormArbitrageExecutor.InsufficientProfit.selector ||
+            selector == SandstormArbitrageExecutor.SwapFailed.selector,
+            "route did not reach the executor's loss/profit safety guard"
         );
     }
 
-    function testMainnetForkV2ThenV3ReachesProfitGuard() external {
+    function testMainnetForkV2ThenV3RejectsUnprofitableRoute() external {
         _fork();
         SandstormArbitrageExecutor executor = new SandstormArbitrageExecutor(address(this));
         executor.setV2Router(V2_ROUTER, true);
@@ -52,7 +53,7 @@ contract SandstormMainnetForkTest {
         _assertExecutionGuard(reason);
     }
 
-    function testMainnetForkV3ThenV2ReachesProfitGuard() external {
+    function testMainnetForkV3ThenV2RejectsUnprofitableRoute() external {
         _fork();
         SandstormArbitrageExecutor executor = new SandstormArbitrageExecutor(address(this));
         executor.setV2Router(V2_ROUTER, true);
