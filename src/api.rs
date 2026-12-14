@@ -218,6 +218,7 @@ pub fn app(state: AppState) -> Router {
             post(simulate_cross_venue_arbitrage),
         )
         .route("/api/quote/v3/exact-output", post(quote_v3_exact_output))
+        .route("/api/executor/contract-status", post(executor_contract_status))
         .route("/api/executor/calldata", post(executor_calldata))
         .route("/api/gas/estimate", post(estimate_transaction_gas))
         .fallback_service(
@@ -1063,6 +1064,109 @@ where
                     "RPC closed during eth_call".to_owned(),
                 ))
             }
+            _ => {}
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct ExecutorContractStatusRequest {
+    contract_address: String,
+}
+
+#[derive(Serialize)]
+struct ExecutorContractStatusResponse {
+    chain_id: u64,
+    contract_address: String,
+    deployed: bool,
+    bytecode_bytes: usize,
+    next_step: &'static str,
+    warning: &'static str,
+}
+
+async fn executor_contract_status(
+    Json(request): Json<ExecutorContractStatusRequest>,
+) -> Result<Json<ExecutorContractStatusResponse>, (StatusCode, String)> {
+    let address = request.contract_address.trim();
+    let valid_address = address.len() == 42
+        && address.starts_with("0x")
+        && address[2..].bytes().all(|byte| byte.is_ascii_hexdigit())
+        && address[2..].bytes().any(|byte| byte != b'0');
+    if !valid_address {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "contract_address must be a non-zero 20-byte EVM address".to_owned(),
+        ));
+    }
+
+    let endpoint = std::env::var("ETH_WS_URL")
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+        .ok_or((
+            StatusCode::SERVICE_UNAVAILABLE,
+            "ETH_WS_URL is not configured".to_owned(),
+        ))?;
+    let (mut socket, _) = connect_async(&endpoint).await.map_err(|error| {
+        (StatusCode::BAD_GATEWAY, format!("RPC WebSocket connection failed: {error}"))
+    })?;
+    let rpc_request = serde_json::json!({
+        "jsonrpc": "2.0",
+        "id": 9701_u64,
+        "method": "eth_getCode",
+        "params": [address, "latest"]
+    });
+    socket.send(Message::Text(rpc_request.to_string().into())).await.map_err(|error| {
+        (StatusCode::BAD_GATEWAY, format!("eth_getCode request failed: {error}"))
+    })?;
+
+    loop {
+        let message = socket.next().await.ok_or((
+            StatusCode::BAD_GATEWAY,
+            "RPC closed before eth_getCode response".to_owned(),
+        ))?.map_err(|error| {
+            (StatusCode::BAD_GATEWAY, format!("eth_getCode response failed: {error}"))
+        })?;
+        match message {
+            Message::Text(text) => {
+                let response: serde_json::Value = serde_json::from_str(&text).map_err(|error| {
+                    (StatusCode::BAD_GATEWAY, format!("Invalid eth_getCode JSON: {error}"))
+                })?;
+                if response.get("id").and_then(serde_json::Value::as_u64) != Some(9701) {
+                    continue;
+                }
+                if let Some(error) = response.get("error") {
+                    return Err((StatusCode::BAD_GATEWAY, format!("eth_getCode RPC error: {error}")));
+                }
+                let code = response.get("result").and_then(serde_json::Value::as_str).ok_or((
+                    StatusCode::BAD_GATEWAY,
+                    "eth_getCode response omitted bytecode".to_owned(),
+                ))?;
+                if !code.starts_with("0x") || code.len() % 2 != 0
+                    || !code[2..].bytes().all(|byte| byte.is_ascii_hexdigit())
+                {
+                    return Err((StatusCode::BAD_GATEWAY, "RPC returned malformed bytecode".to_owned()));
+                }
+                let deployed = code.len() > 2 && code[2..].bytes().any(|byte| byte != b'0');
+                return Ok(Json(ExecutorContractStatusResponse {
+                    chain_id: 1,
+                    contract_address: address.to_owned(),
+                    deployed,
+                    bytecode_bytes: code.len().saturating_sub(2) / 2,
+                    next_step: if deployed {
+                        "Bytecode exists at this address. Verify source, owner, approved routers, token balances and allowances before any simulation."
+                    } else {
+                        "No contract bytecode exists at this address on Ethereum mainnet. Deploy the contract first."
+                    },
+                    warning: "Bytecode presence alone does not prove this is the Sandstorm executor, that it is safe, or that it is configured correctly. This check is read-only and sends no transaction."
+                }));
+            }
+            Message::Ping(payload) => socket.send(Message::Pong(payload)).await.map_err(|error| {
+                (StatusCode::BAD_GATEWAY, format!("RPC pong failed: {error}"))
+            })?,
+            Message::Close(_) => return Err((
+                StatusCode::BAD_GATEWAY,
+                "RPC closed during eth_getCode".to_owned(),
+            )),
             _ => {}
         }
     }
