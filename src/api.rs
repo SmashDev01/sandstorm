@@ -1072,6 +1072,7 @@ where
     }
 }
 
+// Read-only mainnet code-presence check; this does not validate executor identity or configuration.
 #[derive(Deserialize)]
 struct ExecutorContractStatusRequest {
     contract_address: String,
