@@ -59,6 +59,18 @@ contract MockV2Router is IV2RouterMinimal {
     }
 }
 
+contract MockV2EmptyReturnRouter is IV2RouterMinimal {
+    function swapExactTokensForTokens(
+        uint256,
+        uint256,
+        address[] calldata,
+        address,
+        uint256
+    ) external pure override returns (uint256[] memory amounts) {
+        amounts = new uint256[](0);
+    }
+}
+
 contract MockV3Router is IV3RouterMinimal {
     uint256 public rateBps;
 
@@ -129,6 +141,35 @@ contract SandstormArbitrageExecutorTest {
         require(tokenA.balanceOf(address(executor)) == 1_100, "ending balance");
         require(tokenA.allowance(address(executor), address(v2)) == 0, "first allowance");
         require(tokenB.allowance(address(executor), address(v3)) == 0, "second allowance");
+    }
+
+    function testRejectsMalformedEmptyV2RouterReturnArray() external {
+        (
+            SandstormArbitrageExecutor executor,
+            MockToken tokenA,
+            MockToken tokenB,
+            MockV2Router v2,
+            MockV3Router v3
+        ) = _deploy(11_000, 10_000);
+        tokenB; v2; v3;
+        MockV2EmptyReturnRouter emptyRouter = new MockV2EmptyReturnRouter();
+        executor.setV2Router(address(emptyRouter), true);
+        (bool success, bytes memory result) = address(executor).call(
+            abi.encodeCall(
+                executor.executeV2ThenV3,
+                (
+                    address(emptyRouter), address(v3), address(tokenA), address(tokenB),
+                    uint24(3_000), uint256(1_000), uint256(1),
+                    uint256(1), uint256(1), block.timestamp + 60
+                )
+            )
+        );
+        require(!success, "empty router return accepted");
+        require(
+            bytes4(result) == SandstormArbitrageExecutor.SwapFailed.selector,
+            "wrong revert for malformed router return"
+        );
+        require(tokenA.balanceOf(address(executor)) == 1_000, "funds changed");
     }
 
     function testProfitableV3ThenV2Route() external {
