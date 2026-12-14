@@ -4,7 +4,7 @@ pragma solidity ^0.8.24;
 import "../contracts/SandstormArbitrageExecutor.sol";
 
 interface VmFork {
-    function deal(address token, address to, uint256 give) external;
+    function store(address target, bytes32 slot, bytes32 value) external;
 }
 
 contract SandstormMainnetForkTest {
@@ -17,6 +17,12 @@ contract SandstormMainnetForkTest {
 
     function _fork() private view {
         require(block.chainid == 1, "tests must run against Ethereum mainnet fork");
+    }
+
+    function _fundUsdc(address account, uint256 amount) private {
+        // USDC v2 stores its balances mapping at storage slot 9.
+        bytes32 balanceSlot = keccak256(abi.encode(account, uint256(9)));
+        vm.store(USDC, balanceSlot, bytes32(amount));
     }
 
     function _assertProfitGuard(bytes memory reason) private pure {
@@ -32,7 +38,7 @@ contract SandstormMainnetForkTest {
         SandstormArbitrageExecutor executor = new SandstormArbitrageExecutor(address(this));
         executor.setV2Router(V2_ROUTER, true);
         executor.setV3Router(V3_ROUTER, true);
-        vm.deal(USDC, address(executor), 1_000_000);
+        _fundUsdc(address(executor), 1_000_000);
         (bool success, bytes memory reason) = address(executor).call(
             abi.encodeCall(executor.executeV2ThenV3, (
                 V2_ROUTER, V3_ROUTER, USDC, WETH, V3_FEE,
@@ -49,7 +55,7 @@ contract SandstormMainnetForkTest {
         SandstormArbitrageExecutor executor = new SandstormArbitrageExecutor(address(this));
         executor.setV2Router(V2_ROUTER, true);
         executor.setV3Router(V3_ROUTER, true);
-        vm.deal(USDC, address(executor), 1_000_000);
+        _fundUsdc(address(executor), 1_000_000);
         (bool success, bytes memory reason) = address(executor).call(
             abi.encodeCall(executor.executeV3ThenV2, (
                 V3_ROUTER, V2_ROUTER, USDC, WETH, V3_FEE,
