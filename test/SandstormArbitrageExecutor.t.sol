@@ -232,6 +232,7 @@ contract SandstormArbitrageExecutorTest {
         ) = _deploy(11_000, 10_000);
         // The extra fixtures are intentionally unused; only the executor's owner check matters.
         tokenB; v2; v3;
+        executor.setOwner(address(0xBEEF));
         (bool success,) = address(executor).call(
             abi.encodeWithSignature(
                 "withdrawToken(address,address,uint256)",
