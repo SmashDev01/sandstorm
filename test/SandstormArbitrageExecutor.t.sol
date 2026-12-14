@@ -176,4 +176,66 @@ contract SandstormArbitrageExecutorTest {
         require(tokenA.balanceOf(address(executor)) == 1_000, "atomic rollback");
         require(tokenB.balanceOf(address(executor)) == 0, "intermediate rollback");
     }
+
+    function testUnapprovedRouterCannotExecute() external {
+        (
+            SandstormArbitrageExecutor executor,
+            MockToken tokenA,
+            MockToken tokenB,
+            MockV2Router v2,
+            MockV3Router v3
+        ) = _deploy(11_000, 10_000);
+        executor.setV2Router(address(v2), false);
+        (bool success,) = address(executor).call(
+            abi.encodeCall(
+                executor.executeV2ThenV3,
+                (
+                    address(v2), address(v3), address(tokenA), address(tokenB),
+                    uint24(3_000), uint256(1_000), uint256(1_100),
+                    uint256(1_100), uint256(1), block.timestamp + 60
+                )
+            )
+        );
+        require(!success, "unapproved router executed");
+        require(tokenA.balanceOf(address(executor)) == 1_000, "funds changed");
+    }
+
+    function testExpiredDeadlineCannotExecute() external {
+        (
+            SandstormArbitrageExecutor executor,
+            MockToken tokenA,
+            MockToken tokenB,
+            MockV2Router v2,
+            MockV3Router v3
+        ) = _deploy(11_000, 10_000);
+        (bool success,) = address(executor).call(
+            abi.encodeCall(
+                executor.executeV2ThenV3,
+                (
+                    address(v2), address(v3), address(tokenA), address(tokenB),
+                    uint24(3_000), uint256(1_000), uint256(1_100),
+                    uint256(1_100), uint256(1), block.timestamp - 1
+                )
+            )
+        );
+        require(!success, "expired route executed");
+        require(tokenA.balanceOf(address(executor)) == 1_000, "funds changed");
+    }
+
+    function testNonOwnerCannotWithdrawTokens() external {
+        (
+            SandstormArbitrageExecutor executor,
+            MockToken tokenA,
+            ,
+            ,
+        ) = _deploy(11_000, 10_000);
+        (bool success,) = address(executor).call(
+            abi.encodeWithSignature(
+                "withdrawToken(address,address,uint256)",
+                address(tokenA), address(this), uint256(1_000)
+            )
+        );
+        require(!success, "non-owner withdrew tokens");
+        require(tokenA.balanceOf(address(executor)) == 1_000, "funds changed");
+    }
 }
