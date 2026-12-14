@@ -77,6 +77,7 @@ The Railway service currently has no attached volume. Its container filesystem i
 
 ## Unsigned executor calldata builder (not an execution service)
 
+- `POST /api/executor/contract-status` — read-only Ethereum-mainnet `eth_getCode` check for a supplied executor address. Reports whether bytecode exists and its byte length; it does not prove source identity, ownership, router approvals, funding, or safety.
 - `POST /api/executor/calldata` — ABI-encodes an unsigned call to the owner-controlled executor for either `v2_then_v3` or `v3_then_v2`. Supply the deployed contract address, approved router addresses, token pair, V3 fee tier, raw integer input/minimum amounts, minimum profit, and deadline as strings where applicable.
 - The response contains Ethereum mainnet `chain_id`, `to`, `data`, and `value: 0x0`. The endpoint never signs or submits a transaction.
 - For `v3_then_v2`, the encoder orders router arguments to match the Solidity function's V3-first signature.
