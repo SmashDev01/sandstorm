@@ -192,6 +192,7 @@ contract SandstormArbitrageExecutor {
                 .swapExactTokensForTokens(
                     amountIn, minIntermediateOut, firstPath, address(this), deadline
                 );
+            if (firstAmounts.length < 2) revert SwapFailed();
             intermediateOut = firstAmounts[firstAmounts.length - 1];
             _safeApprove(tokenIn, v2Router, 0);
         }
@@ -206,6 +207,7 @@ contract SandstormArbitrageExecutor {
                 .swapExactTokensForTokens(
                     intermediateOut, minFinalOut, secondPath, address(this), deadline
                 );
+            if (secondAmounts.length < 2) revert SwapFailed();
             finalOut = secondAmounts[secondAmounts.length - 1];
             _safeApprove(intermediateToken, v2Router, 0);
         } else {
