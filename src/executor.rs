@@ -199,14 +199,47 @@ mod tests {
     #[test]
     fn rejects_same_token_pair_same_router_and_zero_profit_floor() {
         assert!(encode_executor_calldata(
-            ExecutorRoute::V2ThenV3, A, B, C, C, 3000, 100, 110, 105, 5, 999
-        ).is_none());
+            ExecutorRoute::V2ThenV3,
+            A,
+            B,
+            C,
+            C,
+            3000,
+            100,
+            110,
+            105,
+            5,
+            999
+        )
+        .is_none());
         assert!(encode_executor_calldata(
-            ExecutorRoute::V2ThenV3, A, A, C, D, 3000, 100, 110, 105, 5, 999
-        ).is_none());
+            ExecutorRoute::V2ThenV3,
+            A,
+            A,
+            C,
+            D,
+            3000,
+            100,
+            110,
+            105,
+            5,
+            999
+        )
+        .is_none());
         assert!(encode_executor_calldata(
-            ExecutorRoute::V2ThenV3, A, B, C, D, 3000, 100, 110, 105, 0, 999
-        ).is_none());
+            ExecutorRoute::V2ThenV3,
+            A,
+            B,
+            C,
+            D,
+            3000,
+            100,
+            110,
+            105,
+            0,
+            999
+        )
+        .is_none());
     }
 
     #[test]
