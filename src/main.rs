@@ -110,7 +110,7 @@ async fn main() {
 }
 
 /// Uses read-only factory lookups to resolve each adjacent token pair across
-/// explicitly identified Ethereum-mainnet V2 venues.
+/// explicitly identified Ethereum Sepolia V2 venues.
 async fn discover_candidate_pools(
     endpoint: &str,
     state: &AppState,
