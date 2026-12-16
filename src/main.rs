@@ -99,7 +99,9 @@ async fn main() {
             tokio::time::sleep(std::time::Duration::from_secs(5)).await;
         },
         _ => {
-            warn!("SEPOLIA_WS_URL is not configured; dashboard API remains available in offline mode");
+            warn!(
+                "SEPOLIA_WS_URL is not configured; dashboard API remains available in offline mode"
+            );
             info!("No network connection or transaction submission performed.");
             std::future::pending::<()>().await;
         }
