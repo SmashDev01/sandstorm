@@ -28,47 +28,59 @@ button:disabled{opacity:.45}#status{margin-top:16px;padding:13px;background:#0b1
 <p class="warning">Only continue if you understand this is an on-chain transaction. Wallet gas is paid in Sepolia test ETH. Never enter a recovery phrase or private key on this page.</p>
 <p class="small">Source: github.com/SmashDev01/sandstorm · This page does not configure router approvals, fund the executor, or execute trades.</p>
 </section></main>
-<script type="module">
-import solc from "https://esm.sh/solc@0.8.24";
-import { ethers } from "https://esm.sh/ethers@6.13.5";
+<script>
+"use strict";
 const CHAIN_ID = 11155111;
 const SOURCE_URL = "https://raw.githubusercontent.com/SmashDev01/sandstorm/main/contracts/SandstormArbitrageExecutor.sol";
 const $ = id => document.getElementById(id);
-let provider, signer, account;
+let account = null, signer = null, ethersLib = null;
 function status(message){$("status").textContent=message}
+function hasWallet(){return !!(window.ethereum && typeof window.ethereum.request==="function")}
 async function refresh(){
- if(!window.ethereum){$("network").textContent="Wallet browser not detected";$("connect").disabled=true;status("Open this page inside MetaMask's in-app browser.");return}
+ if(!hasWallet()){
+  $("network").textContent="Open inside MetaMask";
+  $("deploy").disabled=true;
+  return;
+ }
  try{
   const chain=await window.ethereum.request({method:"eth_chainId"});
-  $("network").textContent=BigInt(chain).toString()==String(CHAIN_ID)?"Sepolia ✓":"Wrong network";
+  $("network").textContent=BigInt(chain)===BigInt(CHAIN_ID)?"Sepolia ✓":"Wrong network";
   $("deploy").disabled=!(account && BigInt(chain)===BigInt(CHAIN_ID));
- }catch(e){status(e.message)}
+ }catch(e){$("network").textContent="Wallet locked or unavailable";$("deploy").disabled=true}
 }
 $("connect").onclick=async()=>{
  try{
-  if(!window.ethereum)throw new Error("No injected wallet found. Open this page in MetaMask's browser.");
+  if(!hasWallet())throw new Error("This browser has not exposed MetaMask. Open MetaMask app → Browser, then enter this same page address there.");
+  status("Waiting for MetaMask account approval…");
   const accounts=await window.ethereum.request({method:"eth_requestAccounts"});
-  if(!accounts.length)throw new Error("No account selected.");
-  account=ethers.getAddress(accounts[0]);
-  provider=new ethers.BrowserProvider(window.ethereum);
-  signer=await provider.getSigner();
-  $("wallet").textContent=account;
+  if(!accounts || !accounts.length)throw new Error("No account was selected in MetaMask.");
+  account=String(accounts[0]);
+  if(!/^0x[0-9a-fA-F]{40}$/.test(account))throw new Error("MetaMask returned an invalid account address.");
+  $("wallet").textContent=account.slice(0,8)+"…"+account.slice(-6);
   await refresh();
-  if(BigInt(await window.ethereum.request({method:"eth_chainId"}))!==BigInt(CHAIN_ID))status("Switch MetaMask to Sepolia, then reconnect.");
-  else status("Wallet connected. Confirm Sepolia is selected before deployment.");
- }catch(e){status("Connection failed: "+e.message)}
+  const chain=await window.ethereum.request({method:"eth_chainId"});
+  if(BigInt(chain)!==BigInt(CHAIN_ID))status("Wallet connected. Switch MetaMask to Sepolia (chain ID 11155111), then tap Connect again.");
+  else status("Wallet connected to Sepolia. Deployment is still a separate approval step.");
+ }catch(e){status("Connection not completed: "+(e.message||String(e)))}
 };
 $("deploy").onclick=async()=>{
  $("deploy").disabled=true;
  try{
-  const chain=BigInt(await window.ethereum.request({method:"eth_chainId"}));
-  if(chain!==BigInt(CHAIN_ID))throw new Error("Wrong network. Switch to Sepolia first.");
-  status("Downloading the exact contract source…");
+  if(!hasWallet()||!account)throw new Error("Connect MetaMask first.");
+  if(BigInt(await window.ethereum.request({method:"eth_chainId"}))!==BigInt(CHAIN_ID))throw new Error("Wrong network. Switch to Sepolia first.");
+  status("Loading verified browser libraries…");
+  const [solcModule, ethersModule]=await Promise.all([
+   import("https://esm.sh/solc@0.8.24"),
+   import("https://esm.sh/ethers@6.13.5")
+  ]);
+  const solc=solcModule.default;
+  ethersLib=ethersModule.ethers;
+  status("Downloading Sandstorm contract source…");
   const response=await fetch(SOURCE_URL,{cache:"no-store"});
   if(!response.ok)throw new Error("Could not retrieve contract source ("+response.status+").");
   const source=await response.text();
   if(!source.includes("contract SandstormArbitrageExecutor")||!source.includes("pragma solidity ^0.8.24"))throw new Error("Contract source identity check failed.");
-  status("Compiling Solidity 0.8.24 in your browser…");
+  status("Compiling Solidity 0.8.24 in this browser…");
   const input={language:"Solidity",sources:{"SandstormArbitrageExecutor.sol":{content:source}},settings:{optimizer:{enabled:true,runs:200},viaIR:true,outputSelection:{"*":{"*":["abi","evm.bytecode.object"]}}}};
   const output=JSON.parse(solc.compile(JSON.stringify(input)));
   const errors=(output.errors||[]).filter(e=>e.severity==="error");
@@ -76,17 +88,23 @@ $("deploy").onclick=async()=>{
   const artifact=output.contracts?.["SandstormArbitrageExecutor.sol"]?.SandstormArbitrageExecutor;
   const bytecode=artifact?.evm?.bytecode?.object;
   if(!bytecode)throw new Error("Compiler did not produce deployment bytecode.");
-  status("Compilation passed. Preparing constructor with your connected wallet as owner…");
-  const args=ethers.AbiCoder.defaultAbiCoder().encode(["address"],[account]).slice(2);
-  const data="0x"+bytecode+args;
-  const tx=await signer.sendTransaction({data,value:0});
-  status("Deployment transaction submitted. Waiting for Sepolia confirmation…\nTransaction: "+tx.hash);
+  status("Compilation passed. Preparing constructor with your wallet as owner…");
+  const args=ethersLib.AbiCoder.defaultAbiCoder().encode(["address"],[account]).slice(2);
+  const provider=new ethersLib.BrowserProvider(window.ethereum);
+  const signer=await provider.getSigner();
+  const tx=await signer.sendTransaction({data:"0x"+bytecode+args,value:0});
+  status("MetaMask approved submission. Waiting for Sepolia confirmation…\nTransaction: "+tx.hash);
   const receipt=await tx.wait();
-  if(!receipt.contractAddress)throw new Error("Transaction mined but no contract address was returned. Hash: "+tx.hash);
-  status("DEPLOYED ON SEPOLIA ✓\nContract: "+receipt.contractAddress+"\nTransaction: "+tx.hash+"\nBlock: "+receipt.blockNumber+"\nOwner: "+account+"\n\nSave this contract address. This does not mean routers are approved, funds deposited, or trading enabled.");
+  if(!receipt.contractAddress)throw new Error("No contract address in confirmed receipt. Transaction: "+tx.hash);
+  const code=await provider.getCode(receipt.contractAddress);
+  if(!code||code==="0x")throw new Error("Receipt had an address, but deployed bytecode verification failed. Transaction: "+tx.hash);
+  status("DEPLOYED AND BYTECODE VERIFIED ON SEPOLIA ✓\nContract: "+receipt.contractAddress+"\nTransaction: "+tx.hash+"\nBlock: "+receipt.blockNumber+"\nOwner: "+account+"\n\nThis does not approve routers, fund the contract, or enable trading.");
  }catch(e){status("Deployment stopped: "+(e.shortMessage||e.message||String(e)))}
  finally{await refresh()}
 };
-if(window.ethereum){window.ethereum.on?.("chainChanged",refresh);window.ethereum.on?.("accountsChanged",async a=>{account=a?.[0]?ethers.getAddress(a[0]):null;$("wallet").textContent=account||"Not connected";await refresh()})}
+if(hasWallet()){
+ window.ethereum.on?.("chainChanged",refresh);
+ window.ethereum.on?.("accountsChanged",async a=>{account=a&&a[0]?a[0]:null;$("wallet").textContent=account?account.slice(0,8)+"…"+account.slice(-6):"Not connected";await refresh()});
+}
 refresh();
 </script></body></html>
