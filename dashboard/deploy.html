@@ -172,7 +172,9 @@ $("deploy").onclick=async()=>{
   deployStage="wallet-send-transaction";
   const txRequest={from:normalizedSender,to:normalizedFactory,data:factoryCallData,value:"0x0"};
   status("Wallet RPC validated both addresses.\nSender: "+normalizedSender+"\nDestination: "+normalizedFactory+"\nRequesting Sepolia transaction approval…");
-  const txHash=await window.ethereum.request({method:"eth_sendTransaction",params:[txRequest]});
+  const walletSigner=await provider.getSigner(normalizedSender);
+  const txResponse=await walletSigner.sendTransaction({to:normalizedFactory,data:factoryCallData,value:0n});
+  const txHash=txResponse.hash;
   deployStage="wait-confirmation";
   status("MetaMask approved submission. Waiting for Sepolia confirmation…\\nTransaction: "+txHash);
   const receipt=await provider.waitForTransaction(txHash);
