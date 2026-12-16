@@ -37,12 +37,12 @@ pub fn eth_call_request(id: u64, to: &str, data: &str) -> Option<serde_json::Val
     }))
 }
 
-/// Read-only ABI helpers for discovering Uniswap V2 pools on Ethereum mainnet.
+/// Read-only ABI helpers for discovering Uniswap V2 pools on Ethereum Sepolia.
 ///
 /// These helpers only encode/decode eth_call payloads. They do not submit
 /// transactions and do not assume that a pair exists until the factory says so.
-pub const UNISWAP_V2_FACTORY: &str = "0x5c69bee701ef814a2b6a3edd4b1652cb9cc5aa6f";
-pub const SUSHISWAP_V2_FACTORY: &str = "0xc0aee478e3658e2610c5f7a4a2e1777ce9e4f2ac";
+pub const UNISWAP_V2_FACTORY: &str = "0xf62c03e08ada871a0beb309762e260a7a6a880e6";
+
 pub const V2_VENUES: &[(&str, &str)] = &[
     ("Uniswap V2", UNISWAP_V2_FACTORY),
     ("SushiSwap V2", SUSHISWAP_V2_FACTORY),
