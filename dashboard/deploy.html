@@ -172,9 +172,10 @@ $("deploy").onclick=async()=>{
   deployStage="wallet-send-transaction";
   const txRequest={from:normalizedSender,to:normalizedFactory,data:factoryCallData,value:"0x0"};
   status("Wallet RPC validated both addresses.\nSender: "+normalizedSender+"\nDestination: "+normalizedFactory+"\nRequesting Sepolia transaction approval…");
-  const walletSigner=await provider.getSigner(normalizedSender);
-  const txResponse=await walletSigner.sendTransaction({to:normalizedFactory,data:factoryCallData,value:0n});
-  const txHash=txResponse.hash;
+  const txRequest={from:normalizedSender,to:normalizedFactory,data:factoryCallData,value:"0x0"};
+  if(!txRequest.from||!txRequest.to||!txRequest.data)throw new Error("Transaction request is missing from, to, or data before wallet submission.");
+  status("Submitting explicit transaction fields to MetaMask RPC.\nFrom: "+txRequest.from+"\nTo: "+txRequest.to+"\nData bytes: "+((txRequest.data.length-2)/2));
+  const txHash=await provider.send("eth_sendTransaction",[txRequest]);
   deployStage="wait-confirmation";
   status("MetaMask approved submission. Waiting for Sepolia confirmation…\\nTransaction: "+txHash);
   const receipt=await provider.waitForTransaction(txHash);
