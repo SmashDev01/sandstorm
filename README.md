@@ -2,6 +2,10 @@
 
 Sandstorm is an experimental Ethereum MEV research project focused on transparent, non-predatory arbitrage and backrunning infrastructure.
 
+## Network configuration
+
+Current deployment target: Ethereum Sepolia (chain ID `11155111`). The scanner, V2/V3 factory discovery, QuoterV2 calls, contract-status check, and executor all use Sepolia addresses. The mainnet `ETH_WS_URL` variable is intentionally ignored. Set `SEPOLIA_WS_URL` only if you want to override the default shared PublicNode Sepolia WebSocket endpoint; shared public RPCs can be rate-limited.
+
 ## Current scope
 
 - Read-only Ethereum JSON-RPC/WebSocket observation
