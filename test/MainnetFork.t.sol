@@ -12,7 +12,7 @@ contract SandstormMainnetForkTest {
     address private constant USDC = 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48;
     address private constant WETH = 0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2;
     address private constant V2_ROUTER = 0x7a250d5630B4cF539739dF2C5dAcb4c659F2488D;
-    address private constant V3_ROUTER = 0xE592427A0AEce92De3Edee1F18E0157C05861564;
+    address private constant V3_ROUTER = 0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45;
     uint24 private constant V3_FEE = 500;
 
     function _fork() private view {
