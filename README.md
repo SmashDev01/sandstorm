@@ -25,7 +25,7 @@ The initial implementation is read-only. It does not load private keys, sign tra
 2. Set `SEPOLIA_WS_URL` to a WebSocket endpoint from your RPC provider.
 3. Run `cargo run`.
 
-If `ETH_WS_URL` is not set, Sandstorm starts the dashboard/API in offline mode and keeps running. The dashboard remains available, but live transaction data will not appear until an Ethereum WebSocket endpoint is configured.
+Sandstorm targets Ethereum Sepolia for the current test deployment. It uses `SEPOLIA_WS_URL` when supplied, otherwise the public shared Sepolia WebSocket endpoint. The public endpoint may be rate-limited. The app does not reuse a mainnet `ETH_WS_URL` for Sepolia calls.
 
 The dashboard/API listens on port `8080` by default. Set `PORT` to override it.
 
@@ -36,7 +36,7 @@ The repository includes a root-level `Dockerfile`, which Railway can detect auto
 1. Sign in to Railway and choose **New Project → Deploy from GitHub repo**.
 2. Connect GitHub if prompted, then select `SmashDev01/sandstorm`.
 3. Wait for the first Docker build and deployment.
-4. Open the Sandstorm service's **Variables** tab and add `ETH_WS_URL` with your provider's secure WebSocket endpoint, for example `wss://ethereum-sepolia-rpc.publicnode.com`.
+4. Open the Sandstorm service's **Variables** tab and optionally add `SEPOLIA_WS_URL` with your provider's secure WebSocket endpoint, for example `wss://ethereum-sepolia-rpc.publicnode.com`.
 5. Review and deploy the staged variable change.
 6. In **Settings → Networking**, generate a public domain to open the dashboard.
 
@@ -49,7 +49,7 @@ Railway automatically rebuilds and deploys when new commits are pushed to the co
 - `GET /api/status` — connection state and notification counters.
 - `GET /api/transactions` — the latest unique pending transaction hashes observed.
 - `GET /api/opportunities` — pending transactions whose calldata matches known swap-router selectors. These are screening candidates only, not verified arbitrage opportunities or profit estimates.
-- `GET /api/pools` — recently discovered Ethereum Sepolia Uniswap V2 and SushiSwap V2 pair snapshots, including explicit `venue` and `factory_address` identifiers, raw reserves, reserve block timestamp, fetch-observation time, and ERC-20 token decimals when exposed.
+- `GET /api/pools` — recently discovered Ethereum Sepolia Uniswap V2 pair snapshots, including explicit `venue` and `factory_address` identifiers, raw reserves, reserve block timestamp, fetch-observation time, and ERC-20 token decimals when exposed.
 - `GET /api/pools/v3` — recently discovered Uniswap V3 pool snapshots across the common 100, 500, 3000 and 10000 fee tiers, plus any fee tiers decoded from pending swap calldata. Every screened swap triggers read-only discovery against the configured Uniswap V2 and SushiSwap V2 factories and the Uniswap V3 factory, including explicit V2 venue/factory identity, pool address, fee tier, liquidity, `sqrtPriceX96`, tick, token decimals when available, and observation time. These are pool-state observations, not executable quotes.
 - `POST /api/quote` — read-only constant-product AMM estimate using caller-supplied reserves. Send `amount_in`, `reserve_in`, and `reserve_out` as integer strings, plus `fee_bps` as an integer (for example, `30` for 0.30%).
 - `POST /api/quote/v3` — read-only Uniswap V3 QuoterV2 exact-input route simulation. Send `token_path` (2–10 token addresses), `fee_tiers` (one fee per hop), and `amount_in` as a raw integer string. The endpoint calls QuoterV2 using the configured WebSocket RPC and returns raw `amount_out` and `gas_estimate` values. The current endpoint accepts amounts up to `u128::MAX`.
@@ -108,4 +108,4 @@ The example addresses and calldata are placeholders, not a runnable swap. A succ
 - reverts the entire transaction if either leg fails or the minimum profit is not achieved;
 - allows only the owner to execute routes or withdraw tokens.
 
-The contract is source code only. It has **not** been deployed, funded, or independently audited. Solidity CI compiles it with pinned solc 0.8.24 (optimizer + viaIR), runs local mock-router tests for both directions and rollback, and runs Ethereum mainnet-fork integration tests against the canonical Uniswap V2/V3 routers. The fork tests exercise both route directions with a deliberately unprofitable minimum-profit threshold and verify that the executor reverts through its loss/profit safety guards. This confirms router-call compatibility and loss rejection for those test inputs; it does **not** prove a profitable route exists, establish execution reliability under changing market conditions, or replace an independent security audit. Before deployment, independently verify every router and token address, review token compatibility (fee-on-transfer/rebasing tokens are unsupported), obtain an audit, and run a controlled deployment rehearsal. Do not fund or approve routers until those checks are complete. No private key is stored by Sandstorm.
+The executor has been deployed to Ethereum Sepolia at `0x7F00A771EBa409457940D1e9aecf2e14D4261C61`. Its V2 and V3 router allowlists have been approved on Sepolia. It has **not** been funded or independently audited, and no live trade has been executed. Solidity CI compiles it with pinned solc 0.8.24 (optimizer + viaIR), runs local mock-router tests for both directions and rollback, and runs Ethereum mainnet-fork integration tests against the canonical Uniswap V2/V3 routers. The fork tests exercise both route directions with a deliberately unprofitable minimum-profit threshold and verify that the executor reverts through its loss/profit safety guards. This confirms router-call compatibility and loss rejection for those test inputs; it does **not** prove a profitable route exists, establish execution reliability under changing market conditions, or replace an independent security audit. Before deployment, independently verify every router and token address, review token compatibility (fee-on-transfer/rebasing tokens are unsupported), obtain an audit, and run a controlled deployment rehearsal. Do not fund or approve routers until those checks are complete. No private key is stored by Sandstorm.
