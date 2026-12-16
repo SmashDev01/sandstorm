@@ -236,7 +236,7 @@ pub async fn serve(
     state: AppState,
     port: u16,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    if let Ok(endpoint) = std::env::var("ETH_WS_URL") {
+    if let Ok(endpoint) = crate::network::websocket_url_env() {
         if !endpoint.trim().is_empty() {
             let scanner_state = state.clone();
             tokio::spawn(async move {
@@ -688,7 +688,7 @@ async fn quote_v3(
                 "Invalid V3 route, fee tier, or amount_in (expected a u128 integer string)"
                     .to_owned(),
             ))?;
-    let endpoint = std::env::var("ETH_WS_URL")
+    let endpoint = crate::network::websocket_url_env()
         .ok()
         .filter(|value| !value.trim().is_empty())
         .ok_or((
@@ -824,12 +824,12 @@ async fn compare_v3(
             "Each fee route must contain exactly one fee tier per hop".to_owned(),
         ));
     }
-    let endpoint = std::env::var("ETH_WS_URL")
+    let endpoint = crate::network::websocket_url_env()
         .ok()
         .filter(|value| !value.trim().is_empty())
         .ok_or((
             StatusCode::SERVICE_UNAVAILABLE,
-            "ETH_WS_URL is not configured".to_owned(),
+            "SEPOLIA_WS_URL is not configured (public Sepolia fallback is available)".to_owned(),
         ))?;
     let (mut socket, _) = connect_async(&endpoint).await.map_err(|error| {
         (
@@ -1103,12 +1103,12 @@ async fn executor_contract_status(
         ));
     }
 
-    let endpoint = std::env::var("ETH_WS_URL")
+    let endpoint = crate::network::websocket_url_env()
         .ok()
         .filter(|value| !value.trim().is_empty())
         .ok_or((
             StatusCode::SERVICE_UNAVAILABLE,
-            "ETH_WS_URL is not configured".to_owned(),
+            "SEPOLIA_WS_URL is not configured (public Sepolia fallback is available)".to_owned(),
         ))?;
     let (mut socket, _) = connect_async(&endpoint).await.map_err(|error| {
         (
@@ -1413,12 +1413,12 @@ async fn estimate_transaction_gas(
         ));
     }
 
-    let endpoint = std::env::var("ETH_WS_URL")
+    let endpoint = crate::network::websocket_url_env()
         .ok()
         .filter(|value| !value.trim().is_empty())
         .ok_or((
             StatusCode::SERVICE_UNAVAILABLE,
-            "ETH_WS_URL is not configured".to_owned(),
+            "SEPOLIA_WS_URL is not configured (public Sepolia fallback is available)".to_owned(),
         ))?;
     let (mut socket, _) = connect_async(&endpoint).await.map_err(|error| {
         (
@@ -1551,12 +1551,12 @@ async fn quote_v3_exact_output(
                 "Invalid V3 route, fee tier, or amount_out (expected a u128 integer string)"
                     .to_owned(),
             ))?;
-    let endpoint = std::env::var("ETH_WS_URL")
+    let endpoint = crate::network::websocket_url_env()
         .ok()
         .filter(|value| !value.trim().is_empty())
         .ok_or((
             StatusCode::SERVICE_UNAVAILABLE,
-            "ETH_WS_URL is not configured".to_owned(),
+            "SEPOLIA_WS_URL is not configured (public Sepolia fallback is available)".to_owned(),
         ))?;
     let (mut socket, _) = connect_async(&endpoint).await.map_err(|error| {
         (
@@ -1715,7 +1715,7 @@ async fn compare_cross_protocol(
 
     // Use cached observations first. Refresh from RPC when configured, but do not
     // make a cached quote unavailable just because on-demand discovery is offline.
-    if let Ok(discovery_endpoint) = std::env::var("ETH_WS_URL") {
+    if let Ok(discovery_endpoint) = crate::network::websocket_url_env() {
         if !discovery_endpoint.trim().is_empty() {
             if let Ok((mut discovery_socket, _)) = connect_async(&discovery_endpoint).await {
                 let _ = discover_v3_pair_on_demand(
@@ -1816,12 +1816,12 @@ async fn compare_cross_protocol(
 
     let mut v3_quotes = Vec::with_capacity(v3_pools.len());
     if !v3_pools.is_empty() {
-        let endpoint = std::env::var("ETH_WS_URL")
+        let endpoint = crate::network::websocket_url_env()
             .ok()
             .filter(|value| !value.trim().is_empty())
             .ok_or((
                 StatusCode::SERVICE_UNAVAILABLE,
-                "ETH_WS_URL is not configured".to_owned(),
+                "SEPOLIA_WS_URL is not configured (public Sepolia fallback is available)".to_owned(),
             ))?;
         let (mut socket, _) = connect_async(&endpoint).await.map_err(|error| {
             (
@@ -2383,12 +2383,8 @@ where
 // minute so cached snapshots remain inside the evaluator's 120-second freshness window.
 const PROACTIVE_MARKET_PAIRS: &[(&str, &str)] = &[
     (
-        "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2", // WETH
-        "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48", // USDC
-    ),
-    (
-        "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2", // WETH
-        "0xdac17f958d2ee523a2206206994597c13d831ec7", // USDT
+        "0xfff9976782d46cc05630d1f6ebab18b2324d6b14", // Sepolia WETH
+        "0x1c7d4b196cb0c7b01d743fbc6116a902379c7238", // Circle Sepolia USDC
     ),
 ];
 
@@ -2465,7 +2461,7 @@ async fn simulate_cross_venue_arbitrage(
 
     // Prefer fresh cached observations. If RPC is available, refresh both factories;
     // discovery is best-effort so an RPC hiccup cannot hide a valid cached market.
-    if let Ok(discovery_endpoint) = std::env::var("ETH_WS_URL") {
+    if let Ok(discovery_endpoint) = crate::network::websocket_url_env() {
         if !discovery_endpoint.trim().is_empty() {
             if let Ok((mut discovery_socket, _)) = connect_async(&discovery_endpoint).await {
                 let _ = discover_v3_pair_on_demand(
@@ -2570,12 +2566,12 @@ async fn simulate_cross_venue_arbitrage(
             "Fresh V2 pool found, but no fresh non-zero-liquidity V3 pool was discovered for this token pair".to_owned()));
     }
 
-    let endpoint = std::env::var("ETH_WS_URL")
+    let endpoint = crate::network::websocket_url_env()
         .ok()
         .filter(|value| !value.trim().is_empty())
         .ok_or((
             StatusCode::SERVICE_UNAVAILABLE,
-            "ETH_WS_URL is not configured".to_owned(),
+            "SEPOLIA_WS_URL is not configured (public Sepolia fallback is available)".to_owned(),
         ))?;
     let (mut socket, _) = connect_async(&endpoint).await.map_err(|error| {
         (
