@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sandstorm Router Setup</title>
+<style>
+:root{color-scheme:dark;font-family:system-ui,sans-serif;background:#0b1020;color:#edf2ff}body{max-width:720px;margin:0 auto;padding:22px}h1{font-size:26px}.muted{color:#aab5cf}.card{background:#151d33;border:1px solid #2b3858;border-radius:14px;padding:16px;margin:14px 0;overflow-wrap:anywhere}button{background:#8be0bd;color:#081a16;border:0;border-radius:10px;padding:13px 16px;font-weight:700;width:100%;margin-top:10px}button:disabled{opacity:.45}.addr{font-family:monospace;font-size:13px;overflow-wrap:anywhere}.status{white-space:pre-wrap;background:#080d19;border-radius:10px;padding:12px;font-size:13px;line-height:1.5}.warn{color:#ffd18a}.ok{color:#8be0bd}
+</style></head><body>
+<h1>Sandstorm · Router setup</h1>
+<p class="muted">Sepolia testnet only. This page verifies the deployed executor, its owner, and both router bytecodes before offering owner-only approval transactions. It does not fund the executor or execute trades.</p>
+<div class="card"><b>Executor</b><p class="addr">0x7F00A771EBa409457940D1e9aecf2e14D4261C61</p><b>Expected owner</b><p class="addr">0xD809Ee732545992AcFBcfE1EC9bE371caD1d98E3</p></div>
+<div class="card"><b>Uniswap V2 Router02</b><p class="addr">0xeE567Fe1712Faf6149d80dA1E6934E354124CfE3</p><b>Uniswap V3 SwapRouter02</b><p class="addr">0x3bFA4769FB09eefC5a80d6E87c3B9C650f7Ae48E</p></div>
+<div class="card"><button id="connect">Connect MetaMask and verify</button><div id="status" class="status">Not connected.</div></div>
+<div class="card"><b>Router approvals</b><p class="muted">Only enabled after on-chain checks pass. Each button sends one separate owner-authorized approval transaction. Read the MetaMask prompt before confirming.</p>
+<button id="v2" disabled>Approve V2 router</button><button id="v3" disabled>Approve V3 router</button><p id="permissions" class="status">Permissions not checked.</p></div>
+<script type="module">
+import { ethers } from "https://esm.sh/ethers@6.13.5";
+const EXEC="0x7F00A771EBa409457940D1e9aecf2e14D4261C61";
+const OWNER="0xD809Ee732545992AcFBcfE1EC9bE371caD1d98E3";
+const V2="0xeE567Fe1712Faf6149d80dA1E6934E354124CfE3";
+const V3="0x3bFA4769FB09eefC5a80d6E87c3B9C650f7Ae48E";
+const abi=["function owner() view returns(address)","function approvedV2Router(address) view returns(bool)","function approvedV3Router(address) view returns(bool)","function setV2Router(address,bool)","function setV3Router(address,bool)"];
+let provider,signer,contract,verified=false;
+const $=id=>document.getElementById(id);
+function say(t){$("status").textContent=t}
+function buttons(v){$("v2").disabled=!v;$("v3").disabled=!v}
+async function verify(){
+ verified=false;buttons(false);
+ if(!window.ethereum)throw Error("Open this page inside MetaMask's browser.");
+ provider=new ethers.BrowserProvider(window.ethereum);
+ const net=await provider.getNetwork();if(net.chainId!==11155111n)throw Error("Wrong network. Switch MetaMask to Sepolia.");
+ const accounts=await window.ethereum.request({method:"eth_requestAccounts"});
+ const account=ethers.getAddress(accounts[0]||"");
+ if(account.toLowerCase()!==OWNER.toLowerCase())throw Error("Connected wallet is not the executor owner. Expected "+OWNER);
+ for(const [label,address] of [["executor",EXEC],["V2 router",V2],["V3 router",V3]]){
+  const code=await provider.getCode(address);if(code==="0x")throw Error(label+" has no deployed bytecode on Sepolia.");
+ }
+ contract=new ethers.Contract(EXEC,abi,provider);
+ const owner=await contract.owner();
+ if(owner.toLowerCase()!==account.toLowerCase())throw Error("On-chain owner check failed: "+owner);
+ const [v2ok,v3ok]=await Promise.all([contract.approvedV2Router(V2),contract.approvedV3Router(V3)]);
+ signer=await provider.getSigner(account);verified=true;buttons(true);
+ $("permissions").textContent="On-chain permissions now: V2 "+(v2ok?"APPROVED":"not approved")+" · V3 "+(v3ok?"APPROVED":"not approved");
+ $("v2").textContent=v2ok?"V2 router already approved":"Approve V2 router";
+ $("v3").textContent=v3ok?"V3 router already approved":"Approve V3 router";
+ $("v2").disabled=v2ok;$("v3").disabled=v3ok;
+ return "Verified Sepolia chain, executor bytecode, both router bytecodes, and owner.\nConnected owner: "+account+"\nNo tokens have been moved.";
+}
+$("connect").onclick=async()=>{try{say("Checking wallet and contracts…");say(await verify())}catch(e){say("Verification stopped: "+(e.shortMessage||e.message));buttons(false)}};
+async function approve(which){
+ if(!verified)throw Error("Run verification first.");
+ const v2=which==="v2",address=v2?V2:V3,method=v2?"setV2Router":"setV3Router";
+ const tx=await contract.connect(signer)[method](address,true);
+ say(which.toUpperCase()+" approval submitted. Waiting for Sepolia confirmation…\n"+tx.hash);
+ const receipt=await tx.wait();
+ if(receipt.status!==1)throw Error("Approval transaction reverted.");
+ const allowed=await (v2?contract.approvedV2Router(V2):contract.approvedV3Router(V3));
+ if(!allowed)throw Error("Receipt succeeded but permission readback is false.");
+ $("permissions").textContent=which.toUpperCase()+" router APPROVED and verified on-chain.";
+ $(which).disabled=true;$(which).textContent=which.toUpperCase()+" router approved ✓";
+ say(which.toUpperCase()+" router approval confirmed.\nTransaction: "+tx.hash+"\nBlock: "+receipt.blockNumber);
+}
+$("v2").onclick=()=>approve("v2").catch(e=>say("V2 approval stopped: "+(e.shortMessage||e.message)));
+$("v3").onclick=()=>approve("v3").catch(e=>say("V3 approval stopped: "+(e.shortMessage||e.message)));
+</script></body></html>
