@@ -33,7 +33,7 @@ button:disabled{opacity:.45}#status{margin-top:16px;padding:13px;background:#0b1
 const CHAIN_ID = 11155111;
 const SOURCE_URL = "https://raw.githubusercontent.com/SmashDev01/sandstorm/main/contracts/SandstormArbitrageExecutor.sol";
 const $ = id => document.getElementById(id);
-let account = null, signer = null, ethersLib = null;
+let account = null, signer = null, ethersLib = null, deployStage = "idle";
 function status(message){$("status").textContent=message}
 async function compileInWorker(input){
  const workerSource=`
@@ -101,17 +101,21 @@ $("connect").onclick=async()=>{
 };
 $("deploy").onclick=async()=>{
  $("deploy").disabled=true;
+ deployStage="wallet-check";
  try{
   if(!hasWallet()||!account)throw new Error("Connect MetaMask first.");
   if(BigInt(await window.ethereum.request({method:"eth_chainId"}))!==BigInt(CHAIN_ID))throw new Error("Wrong network. Switch to Sepolia first.");
+  deployStage="load-libraries";
   status("Loading verified browser libraries…");
   const ethersModule=await import("https://esm.sh/ethers@6.13.5");
   ethersLib=ethersModule.ethers;
+  deployStage="download-source";
   status("Downloading Sandstorm contract source…");
   const response=await fetch(SOURCE_URL,{cache:"no-store"});
   if(!response.ok)throw new Error("Could not retrieve contract source ("+response.status+").");
   const source=await response.text();
   if(!source.includes("contract SandstormArbitrageExecutor")||!source.includes("pragma solidity ^0.8.24"))throw new Error("Contract source identity check failed.");
+  deployStage="compile";
   status("Compiling Solidity 0.8.24 in a background worker…");
   const input={language:"Solidity",sources:{"SandstormArbitrageExecutor.sol":{content:source}},settings:{optimizer:{enabled:true,runs:200},viaIR:true,outputSelection:{"*":{"*":["abi","evm.bytecode.object"]}}}};
   const output=await compileInWorker(input);
@@ -120,18 +124,28 @@ $("deploy").onclick=async()=>{
   const artifact=output.contracts?.["SandstormArbitrageExecutor.sol"]?.SandstormArbitrageExecutor;
   const bytecode=artifact?.evm?.bytecode?.object;
   if(!bytecode)throw new Error("Compiler did not produce deployment bytecode.");
+  deployStage="prepare-transaction";
   status("Compilation passed. Preparing constructor with your wallet as owner…");
   const args=ethersLib.AbiCoder.defaultAbiCoder().encode(["address"],[account]).slice(2);
   const provider=new ethersLib.BrowserProvider(window.ethereum);
   const signer=await provider.getSigner();
+  deployStage="wallet-send-transaction";
+  status("Compilation passed. Requesting deployment approval from MetaMask…");
   const tx=await signer.sendTransaction({data:"0x"+bytecode+args,value:0});
+  deployStage="wait-confirmation";
   status("MetaMask approved submission. Waiting for Sepolia confirmation…\nTransaction: "+tx.hash);
   const receipt=await tx.wait();
   if(!receipt.contractAddress)throw new Error("No contract address in confirmed receipt. Transaction: "+tx.hash);
+  deployStage="verify-bytecode";
   const code=await provider.getCode(receipt.contractAddress);
   if(!code||code==="0x")throw new Error("Receipt had an address, but deployed bytecode verification failed. Transaction: "+tx.hash);
   status("DEPLOYED AND BYTECODE VERIFIED ON SEPOLIA ✓\nContract: "+receipt.contractAddress+"\nTransaction: "+tx.hash+"\nBlock: "+receipt.blockNumber+"\nOwner: "+account+"\n\nThis does not approve routers, fund the contract, or enable trading.");
- }catch(e){status("Deployment stopped: "+(e.shortMessage||e.message||String(e)))}
+ }catch(e){
+  const detail=e.info?.error?.message||e.error?.message||e.data?.message||e.message||String(e);
+  const code=e.info?.error?.code??e.error?.code??e.code??"";
+  const data=e.info?.error?.data??e.error?.data??e.data??"";
+  status("Deployment stopped at: "+deployStage+"\nReason: "+detail+"\nCode: "+code+"\nRPC data: "+(typeof data==="string"?data:JSON.stringify(data)).slice(0,900));
+ }
  finally{await refresh()}
 };
 if(hasWallet()){
