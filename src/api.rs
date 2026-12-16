@@ -829,7 +829,8 @@ async fn compare_v3(
         .filter(|value| !value.trim().is_empty())
         .ok_or((
             StatusCode::SERVICE_UNAVAILABLE,
-            "SEPOLIA_WS_URL is not configured (public Sepolia fallback is available)".to_owned(),
+            "SEPOLIA_WS_URL is not configured (public Sepolia fallback is available)"
+                    .to_owned(),
         ))?;
     let (mut socket, _) = connect_async(&endpoint).await.map_err(|error| {
         (
@@ -2380,7 +2381,7 @@ where
 }
 
 // Bounded, read-only market discovery runs independently of pending swaps.
-// This Sepolia test pair are scanned on startup and refreshed every
+// This Sepolia test pair is scanned on startup and refreshed every
 // minute so cached snapshots remain inside the evaluator's 120-second freshness window.
 const PROACTIVE_MARKET_PAIRS: &[(&str, &str)] = &[(
     "0xfff9976782d46cc05630d1f6ebab18b2324d6b14", // Sepolia WETH
