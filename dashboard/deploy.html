@@ -107,6 +107,7 @@ $("connect").onclick=async()=>{
 $("deploy").onclick=async()=>{
  $("deploy").disabled=true;
  deployStage="wallet-check";
+ let attemptedTransaction=null;
  try{
   if(!hasWallet()||!account)throw new Error("Connect MetaMask first.");
   if(BigInt(await window.ethereum.request({method:"eth_chainId"}))!==BigInt(CHAIN_ID))throw new Error("Wrong network. Switch to Sepolia first.");
@@ -177,6 +178,7 @@ $("deploy").onclick=async()=>{
   deployStage="wallet-send-transaction";
   status("Wallet RPC validated both addresses.\nSender: "+normalizedSender+"\nDestination: "+normalizedFactory+"\nRequesting Sepolia transaction approval…");
   const txRequest={from:normalizedSender,to:normalizedFactory,data:factoryCallData,value:"0x0"};
+  attemptedTransaction={from:txRequest.from,to:txRequest.to,value:txRequest.value,dataLength:txRequest.data.length,dataPrefix:txRequest.data.slice(0,42),parameterCount:1};
   if(!txRequest.from||!txRequest.to||!txRequest.data)throw new Error("Transaction request is missing from, to, or data before wallet submission.");
   status("Submitting explicit transaction fields to MetaMask RPC.\nFrom: "+txRequest.from+"\nTo: "+txRequest.to+"\nData bytes: "+((txRequest.data.length-2)/2));
   const txHash=await window.ethereum.request({method:"eth_sendTransaction",params:[txRequest]});
@@ -192,7 +194,7 @@ $("deploy").onclick=async()=>{
   const detail=e.info?.error?.message||e.error?.message||e.data?.message||e.message||String(e);
   const code=e.info?.error?.code??e.error?.code??e.code??"";
   const data=e.info?.error?.data??e.error?.data??e.data??"";
-  const diagnostic={name:e.name,message:e.message,code:e.code,shortMessage:e.shortMessage,reason:e.reason,info:e.info,error:e.error,data:e.data,transaction:e.transaction,stack:e.stack};
+  const diagnostic={name:e.name,message:e.message,code:e.code,shortMessage:e.shortMessage,reason:e.reason,info:e.info,error:e.error,data:e.data,transaction:e.transaction,submittedRequest:attemptedTransaction,stack:e.stack};
   let diagnosticText="";
   try{diagnosticText=JSON.stringify(diagnostic,(key,value)=>typeof value==="bigint"?value.toString():value);}catch(_){diagnosticText=String(e);}
   status("Deployment stopped at: "+deployStage+"\nReason: "+detail+"\nCode: "+code+"\nRPC data: "+(typeof data==="string"?data:JSON.stringify(data)).slice(0,900)+"\nFull diagnostic: "+diagnosticText.slice(0,2600));
