@@ -849,8 +849,8 @@ async function refreshTelemetry() {
     document.querySelector(".health-list div:nth-child(1) b").textContent = status.connected ? "Connected" : "Disconnected";
     document.querySelector(".health-list div:nth-child(2) b").textContent = status.connected ? "Streaming" : "Waiting";
     document.querySelector(".notice p").textContent = status.connected
-      ? "Connected to the configured Ethereum WebSocket. Transaction counts and feed below are live observer telemetry."
-      : "Live chain data is not connected. The dashboard is waiting for an Ethereum WebSocket endpoint.";
+      ? "Connected to the configured Sepolia WebSocket. Transaction counts and feed below are live observer telemetry."
+      : "Live chain data is not connected. The dashboard is waiting for an Sepolia WebSocket endpoint.";
     document.querySelector(".demo-tag").textContent = status.connected ? "LIVE TELEMETRY" : "AWAITING DATA";
     const poolBody = document.getElementById("pool-feed");
     if (poolBody) {
@@ -927,7 +927,7 @@ async function refreshTelemetry() {
           tbody.append(row);
         }
       } else if (!wasEmpty) {
-        tbody.innerHTML = '<tr class="empty-row"><td colspan="5"><div class="empty-state"><div class="empty-symbol">⌁</div><strong>No transactions observed</strong><span>Connect an Ethereum WebSocket endpoint to populate this feed.</span></div></td></tr>';
+        tbody.innerHTML = '<tr class="empty-row"><td colspan="5"><div class="empty-state"><div class="empty-symbol">⌁</div><strong>No transactions observed</strong><span>Connect an Sepolia WebSocket endpoint to populate this feed.</span></div></td></tr>';
       }
       document.getElementById("feed-count").textContent = transactions.length + " EVENTS";
     }
