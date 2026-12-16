@@ -187,7 +187,10 @@ $("deploy").onclick=async()=>{
   const detail=e.info?.error?.message||e.error?.message||e.data?.message||e.message||String(e);
   const code=e.info?.error?.code??e.error?.code??e.code??"";
   const data=e.info?.error?.data??e.error?.data??e.data??"";
-  status("Deployment stopped at: "+deployStage+"\nReason: "+detail+"\nCode: "+code+"\nRPC data: "+(typeof data==="string"?data:JSON.stringify(data)).slice(0,900));
+  const diagnostic={name:e.name,message:e.message,code:e.code,shortMessage:e.shortMessage,reason:e.reason,info:e.info,error:e.error,data:e.data,transaction:e.transaction,stack:e.stack};
+  let diagnosticText="";
+  try{diagnosticText=JSON.stringify(diagnostic,(key,value)=>typeof value==="bigint"?value.toString():value);}catch(_){diagnosticText=String(e);}
+  status("Deployment stopped at: "+deployStage+"\nReason: "+detail+"\nCode: "+code+"\nRPC data: "+(typeof data==="string"?data:JSON.stringify(data)).slice(0,900)+"\nFull diagnostic: "+diagnosticText.slice(0,2600));
  }
  finally{await refresh()}
 };
