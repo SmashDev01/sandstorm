@@ -128,8 +128,8 @@ $("deploy").onclick=async()=>{
   status("Compilation passed. Preparing constructor with your wallet as owner…");
   const args=ethersLib.AbiCoder.defaultAbiCoder().encode(["address"],[account]).slice(2);
   const provider=new ethersLib.BrowserProvider(window.ethereum);
-  deployStage="wallet-send-transaction";
-  status("Rechecking the active MetaMask account and requesting deployment approval…");
+  deployStage="read-active-wallet-account";
+  status("Reading the active MetaMask account…");
   const activeAccounts=await window.ethereum.request({method:"eth_requestAccounts"});
   const sender=activeAccounts&&activeAccounts[0]?String(activeAccounts[0]):"";
   if(!/^0x[0-9a-fA-F]{40}$/.test(sender))throw new Error("MetaMask has not granted this page a valid active account. Reconnect the wallet.");
@@ -145,13 +145,14 @@ $("deploy").onclick=async()=>{
   if(BigInt(activeChain)!==BigInt(CHAIN_ID))throw new Error("Wallet network changed. Switch back to Sepolia.");
   const factory="0x4e59b44847b379578588920ca78fbf26c0b4956c";
   const expectedFactoryCode="0x7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe03601600081602082378035828234f58015156039578182fd5b8082525050506014600cf3";
-  deployStage="verify-deployment-factory";
-  status("Verifying the existing Sepolia CREATE2 deployment factory…");
+  deployStage="verify-factory-code";
+  status("Reading the CREATE2 factory bytecode from Sepolia…");
   const factoryCode=await provider.getCode(factory);
   if(factoryCode.toLowerCase()!==expectedFactoryCode.toLowerCase())throw new Error("Expected CREATE2 factory bytecode is not present at the known Sepolia address. Refusing to deploy.");
   const salt="0x"+"00".repeat(31)+"01";
   const initCode=txData;
   const predicted=ethersLib.getCreate2Address(factory,salt,ethersLib.keccak256(initCode));
+  deployStage="check-predicted-contract-address";
   const existing=await provider.getCode(predicted);
   if(existing&&existing!=="0x")throw new Error("A contract already exists at predicted address: "+predicted);
   deployStage="wallet-send-transaction";
