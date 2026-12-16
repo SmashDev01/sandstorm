@@ -829,8 +829,7 @@ async fn compare_v3(
         .filter(|value| !value.trim().is_empty())
         .ok_or((
             StatusCode::SERVICE_UNAVAILABLE,
-            "SEPOLIA_WS_URL is not configured (public Sepolia fallback is available)"
-                    .to_owned(),
+            "SEPOLIA_WS_URL is not configured (public Sepolia fallback is available)".to_owned(),
         ))?;
     let (mut socket, _) = connect_async(&endpoint).await.map_err(|error| {
         (
