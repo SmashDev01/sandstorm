@@ -129,8 +129,21 @@ $("deploy").onclick=async()=>{
   const args=ethersLib.AbiCoder.defaultAbiCoder().encode(["address"],[account]).slice(2);
   const provider=new ethersLib.BrowserProvider(window.ethereum);
   deployStage="wallet-send-transaction";
-  status("Compilation passed. Requesting deployment approval from MetaMask…");
-  const txHash=await window.ethereum.request({method:"eth_sendTransaction",params:[{from:account,data:"0x"+bytecode+args,value:"0x0"}]});
+  status("Rechecking the active MetaMask account and requesting deployment approval…");
+  const activeAccounts=await window.ethereum.request({method:"eth_requestAccounts"});
+  const sender=activeAccounts&&activeAccounts[0]?String(activeAccounts[0]):"";
+  if(!/^0x[0-9a-fA-F]{40}$/.test(sender))throw new Error("MetaMask has not granted this page a valid active account. Reconnect the wallet.");
+  if(sender.toLowerCase()!==account.toLowerCase()){
+   account=sender;
+   $("wallet").textContent=account.slice(0,8)+"…"+account.slice(-6);
+   const ownerArgs=ethersLib.AbiCoder.defaultAbiCoder().encode(["address"],[account]).slice(2);
+   const deploymentData="0x"+bytecode+ownerArgs;
+   status("Active wallet changed. Constructor owner updated. Requesting approval…");
+   var txData=deploymentData;
+  }else{var txData="0x"+bytecode+args;}
+  const activeChain=await window.ethereum.request({method:"eth_chainId"});
+  if(BigInt(activeChain)!==BigInt(CHAIN_ID))throw new Error("Wallet network changed. Switch back to Sepolia.");
+  const txHash=await window.ethereum.request({method:"eth_sendTransaction",params:[{from:sender,data:txData,value:"0x0",chainId:"0xaa36a7"}]});
   deployStage="wait-confirmation";
   status("MetaMask approved submission. Waiting for Sepolia confirmation…\nTransaction: "+txHash);
   const receipt=await provider.waitForTransaction(txHash);
