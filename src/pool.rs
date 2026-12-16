@@ -45,7 +45,6 @@ pub const UNISWAP_V2_FACTORY: &str = "0xf62c03e08ada871a0beb309762e260a7a6a880e6
 
 pub const V2_VENUES: &[(&str, &str)] = &[
     ("Uniswap V2", UNISWAP_V2_FACTORY),
-    ("SushiSwap V2", SUSHISWAP_V2_FACTORY),
 ];
 const GET_PAIR_SELECTOR: &str = "e6a43905";
 const GET_RESERVES_SELECTOR: &str = "0902f1ac";
