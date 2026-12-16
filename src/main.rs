@@ -87,7 +87,7 @@ async fn main() {
     });
 
     let pool_slots = Arc::new(Semaphore::new(2));
-    match std::env::var("ETH_WS_URL") {
+    match crate::network::websocket_url_env() {
         Ok(endpoint) if !endpoint.trim().is_empty() => loop {
             if let Err(err) =
                 observe_pending_transactions(&endpoint, state.clone(), pool_slots.clone()).await
@@ -99,7 +99,7 @@ async fn main() {
             tokio::time::sleep(std::time::Duration::from_secs(5)).await;
         },
         _ => {
-            warn!("ETH_WS_URL is not configured; dashboard API remains available in offline mode");
+            warn!("SEPOLIA_WS_URL is not configured; dashboard API remains available in offline mode");
             info!("No network connection or transaction submission performed.");
             std::future::pending::<()>().await;
         }
