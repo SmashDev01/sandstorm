@@ -35,6 +35,37 @@ const SOURCE_URL = "https://raw.githubusercontent.com/SmashDev01/sandstorm/main/
 const $ = id => document.getElementById(id);
 let account = null, signer = null, ethersLib = null;
 function status(message){$("status").textContent=message}
+async function compileInWorker(input){
+ const workerSource=`
+ self.onmessage=async(event)=>{
+  try{
+   const module=await import("https://esm.sh/solc@0.8.24");
+   const compiler=module.default;
+   const output=JSON.parse(compiler.compile(JSON.stringify(event.data)));
+   self.postMessage({ok:true,output});
+  }catch(error){
+   self.postMessage({ok:false,error:error&&error.message?error.message:String(error)});
+  }
+ };
+ `;
+ const blob=new Blob([workerSource],{type:"text/javascript"});
+ const url=URL.createObjectURL(blob);
+ let worker;
+ try{
+  worker=new Worker(url,{type:"module"});
+  return await new Promise((resolve,reject)=>{
+   worker.onmessage=event=>{
+    if(event.data&&event.data.ok)resolve(event.data.output);
+    else reject(new Error(event.data&&event.data.error||"Background compiler failed."));
+   };
+   worker.onerror=event=>reject(new Error(event.message||"Background compiler worker failed to load."));
+   worker.postMessage(input);
+  });
+ }finally{
+  if(worker)worker.terminate();
+  URL.revokeObjectURL(url);
+ }
+}
 function hasWallet(){return !!(window.ethereum && typeof window.ethereum.request==="function")}
 async function refresh(){
  if(!hasWallet()){
@@ -69,20 +100,16 @@ $("deploy").onclick=async()=>{
   if(!hasWallet()||!account)throw new Error("Connect MetaMask first.");
   if(BigInt(await window.ethereum.request({method:"eth_chainId"}))!==BigInt(CHAIN_ID))throw new Error("Wrong network. Switch to Sepolia first.");
   status("Loading verified browser libraries…");
-  const [solcModule, ethersModule]=await Promise.all([
-   import("https://esm.sh/solc@0.8.24"),
-   import("https://esm.sh/ethers@6.13.5")
-  ]);
-  const solc=solcModule.default;
+  const ethersModule=await import("https://esm.sh/ethers@6.13.5");
   ethersLib=ethersModule.ethers;
   status("Downloading Sandstorm contract source…");
   const response=await fetch(SOURCE_URL,{cache:"no-store"});
   if(!response.ok)throw new Error("Could not retrieve contract source ("+response.status+").");
   const source=await response.text();
   if(!source.includes("contract SandstormArbitrageExecutor")||!source.includes("pragma solidity ^0.8.24"))throw new Error("Contract source identity check failed.");
-  status("Compiling Solidity 0.8.24 in this browser…");
+  status("Compiling Solidity 0.8.24 in a background worker…");
   const input={language:"Solidity",sources:{"SandstormArbitrageExecutor.sol":{content:source}},settings:{optimizer:{enabled:true,runs:200},viaIR:true,outputSelection:{"*":{"*":["abi","evm.bytecode.object"]}}}};
-  const output=JSON.parse(solc.compile(JSON.stringify(input)));
+  const output=await compileInWorker(input);
   const errors=(output.errors||[]).filter(e=>e.severity==="error");
   if(errors.length)throw new Error(errors.map(e=>e.formattedMessage).join("\n"));
   const artifact=output.contracts?.["SandstormArbitrageExecutor.sol"]?.SandstormArbitrageExecutor;
