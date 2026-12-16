@@ -170,7 +170,6 @@ $("deploy").onclick=async()=>{
   await window.ethereum.request({method:"eth_getBalance",params:[normalizedSender,"latest"]});
   await window.ethereum.request({method:"eth_getCode",params:[normalizedFactory,"latest"]});
   deployStage="wallet-send-transaction";
-  const txRequest={from:normalizedSender,to:normalizedFactory,data:factoryCallData,value:"0x0"};
   status("Wallet RPC validated both addresses.\nSender: "+normalizedSender+"\nDestination: "+normalizedFactory+"\nRequesting Sepolia transaction approval…");
   const txRequest={from:normalizedSender,to:normalizedFactory,data:factoryCallData,value:"0x0"};
   if(!txRequest.from||!txRequest.to||!txRequest.data)throw new Error("Transaction request is missing from, to, or data before wallet submission.");
