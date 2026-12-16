@@ -632,6 +632,7 @@ mod observer_tests {
                         assert_eq!(request["params"][0]["to"], provider_pair);
                         format!("0x{:064x}{:064x}{:064x}", 1_000_u64, 2_000_u64, 123_456_u64)
                     }
+                    _ => panic!("unexpected mocked RPC step {step}"),
                 };
                 socket
                     .send(Message::Text(
