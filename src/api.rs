@@ -693,7 +693,7 @@ async fn quote_v3(
         .filter(|value| !value.trim().is_empty())
         .ok_or((
             StatusCode::SERVICE_UNAVAILABLE,
-            "ETH_WS_URL is not configured".to_owned(),
+            "SEPOLIA_WS_URL is not configured (or public Sepolia fallback unavailable)".to_owned(),
         ))?;
     let (mut socket, _) = connect_async(&endpoint).await.map_err(|error| {
         (
@@ -1170,10 +1170,10 @@ async fn executor_contract_status(
                             "Invalid eth_chainId quantity".to_owned(),
                         )
                     })?;
-                if chain_id != 1 {
+                if chain_id != crate::network::CHAIN_ID {
                     return Err((
                         StatusCode::PRECONDITION_FAILED,
-                        format!("Executor status endpoint is mainnet-only; RPC reports chain ID {chain_id}."),
+                        format!("Executor status endpoint is Sepolia-only; RPC reports chain ID {chain_id}."),
                     ));
                 }
                 break;
@@ -1257,7 +1257,7 @@ async fn executor_contract_status(
                 }
                 let deployed = code.len() > 2 && code[2..].bytes().any(|byte| byte != b'0');
                 return Ok(Json(ExecutorContractStatusResponse {
-                    chain_id: 1,
+                    chain_id: crate::network::CHAIN_ID,
                     contract_address: address.to_owned(),
                     deployed,
                     bytecode_bytes: code.len().saturating_sub(2) / 2,
@@ -2379,7 +2379,7 @@ where
 }
 
 // Bounded, read-only market discovery runs independently of pending swaps.
-// These two high-volume Ethereum pairs are scanned on startup and refreshed every
+// This Sepolia test pair are scanned on startup and refreshed every
 // minute so cached snapshots remain inside the evaluator's 120-second freshness window.
 const PROACTIVE_MARKET_PAIRS: &[(&str, &str)] = &[
     (
