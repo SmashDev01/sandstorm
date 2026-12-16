@@ -161,13 +161,17 @@ $("deploy").onclick=async()=>{
   const permittedSender=permittedAccounts&&permittedAccounts[0]?String(permittedAccounts[0]):"";
   if(!/^0x[0-9a-fA-F]{40}$/.test(permittedSender))throw new Error("MetaMask has no currently permitted sender account. Tap Connect MetaMask again.");
   if(permittedSender.toLowerCase()!==sender.toLowerCase())throw new Error("The active MetaMask account changed during deployment. Reconnect and retry so the constructor owner matches the selected wallet.");
-  const normalizedSender=permittedSender.toLowerCase();
-  const normalizedFactory=factory.toLowerCase();
+  const normalizedSender=ethersLib.getAddress(permittedSender);
+  const normalizedFactory=ethersLib.getAddress(factory);
   if(!ethersLib.isAddress(normalizedSender)||!ethersLib.isAddress(normalizedFactory))throw new Error("Transaction sender or factory address failed Ethereum address validation.");
   if(!/^0x[0-9a-fA-F]+$/.test(factoryCallData)||factoryCallData.length<66)throw new Error("CREATE2 factory calldata failed local validation.");
+  // Confirm the wallet RPC can resolve both addresses before asking it to sign.
+  deployStage="validate-wallet-rpc-addresses";
+  await window.ethereum.request({method:"eth_getBalance",params:[normalizedSender,"latest"]});
+  await window.ethereum.request({method:"eth_getCode",params:[normalizedFactory,"latest"]});
   deployStage="wallet-send-transaction";
   const txRequest={from:normalizedSender,to:normalizedFactory,data:factoryCallData,value:"0x0"};
-  status("MetaMask permission verified. Sender: "+normalizedSender+"\nDestination: "+normalizedFactory+"\nRequesting Sepolia transaction approval…");
+  status("Wallet RPC validated both addresses.\nSender: "+normalizedSender+"\nDestination: "+normalizedFactory+"\nRequesting Sepolia transaction approval…");
   const txHash=await window.ethereum.request({method:"eth_sendTransaction",params:[txRequest]});
   deployStage="wait-confirmation";
   status("MetaMask approved submission. Waiting for Sepolia confirmation…\\nTransaction: "+txHash);
