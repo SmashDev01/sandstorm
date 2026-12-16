@@ -2,6 +2,7 @@ mod api;
 mod backtest;
 mod executor;
 mod metrics;
+mod network;
 mod opportunity;
 pub mod pool;
 mod quote;
