@@ -43,9 +43,7 @@ pub fn eth_call_request(id: u64, to: &str, data: &str) -> Option<serde_json::Val
 /// transactions and do not assume that a pair exists until the factory says so.
 pub const UNISWAP_V2_FACTORY: &str = "0xf62c03e08ada871a0beb309762e260a7a6a880e6";
 
-pub const V2_VENUES: &[(&str, &str)] = &[
-    ("Uniswap V2", UNISWAP_V2_FACTORY),
-];
+pub const V2_VENUES: &[(&str, &str)] = &[("Uniswap V2", UNISWAP_V2_FACTORY)];
 const GET_PAIR_SELECTOR: &str = "e6a43905";
 const GET_RESERVES_SELECTOR: &str = "0902f1ac";
 const TOKEN0_SELECTOR: &str = "0dfe1681";
