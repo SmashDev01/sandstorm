@@ -28,7 +28,7 @@
         <a class="nav-link" href="#settings"><span>⚙</span> Settings</a>
       </nav>
       <div class="sidebar-bottom">
-        <div class="node-card"><div class="node-top"><span class="pulse"></span> OBSERVER NODE</div><strong>Read-only mode</strong><small>Transaction signing disabled</small><div class="node-foot"><span>ETH MAINNET</span><span class="muted">NOT CONNECTED</span></div></div>
+        <div class="node-card"><div class="node-top"><span class="pulse"></span> OBSERVER NODE</div><strong>Read-only mode</strong><small>Transaction signing disabled</small><div class="node-foot"><span>ETHEREUM SEPOLIA</span><span class="muted">NOT CONNECTED</span></div></div>
         <div class="user-chip"><div class="avatar">ES</div><div><strong>EmperorSmash</strong><small>Builder access</small></div><span class="more">···</span></div>
       </div>
     </aside>
@@ -38,7 +38,7 @@
         <div><div class="eyebrow"><span class="eyebrow-line"></span> INTELLIGENCE, WITHOUT THE NOISE</div><h1>Command <span>the flow.</span></h1><p>Real-time Ethereum observability and opportunity intelligence.</p></div>
         <div class="welcome-right"><div class="date-label">SYSTEM STATUS <span class="status-warn">● AWAITING RPC</span></div><div class="clock" id="clock">--:--:--</div><div class="date-label">LOCAL DASHBOARD TIME</div></div>
       </section>
-      <section class="notice"><span class="notice-icon">i</span><div><strong>Simulation environment</strong><p>Live chain data is not connected. The dashboard is showing clearly labelled sample telemetry until an Ethereum WebSocket endpoint is configured.</p></div><span class="demo-tag">DEMO DATA</span></section>
+      <section class="notice"><span class="notice-icon">i</span><div><strong>Simulation environment</strong><p>Sepolia read-only data will appear when the observer connects. Shared public RPC access may be rate-limited.</p></div><span class="demo-tag">DEMO DATA</span></section>
       <section class="stats-grid">
         <article class="stat-card"><div class="stat-head">PENDING TX OBSERVED <span class="stat-icon">⌁</span></div><div class="stat-value" id="tx-count">—</div><div class="stat-foot"><span class="neutral">Awaiting connection</span><span>LAST 60 MIN</span></div><div class="sparkline spark-a"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></article>
         <article class="stat-card"><div class="stat-head">UNIQUE TRANSACTIONS <span class="stat-icon">◈</span></div><div class="stat-value" id="unique-count">—</div><div class="stat-foot"><span class="neutral">No duplicate data yet</span><span>DEDUPED</span></div><div class="sparkline spark-b"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></article>
@@ -58,19 +58,19 @@
         </article>
         <article class="panel network-panel" id="network"><div class="panel-head"><div><div class="panel-kicker">INFRASTRUCTURE</div><h2>Node health</h2></div><span class="health-badge">● OFFLINE</span></div><div class="node-visual"><div class="orbit orbit-one"></div><div class="orbit orbit-two"></div><div class="core">S<span>·</span></div><div class="orbit-label label-a">RPC</div><div class="orbit-label label-b">WS</div><div class="orbit-label label-c">ETH</div></div><div class="health-list"><div><span>WebSocket stream</span><b class="offline">Disconnected</b></div><div><span>Block tracking</span><b>Waiting</b></div><div><span>Transaction decoder</span><b>Standby</b></div><div><span>Execution engine</span><b class="safe">Disabled</b></div></div></article>
       </section>
-      <section class="panel mempool-panel" id="mempool"><div class="panel-head"><div><div class="panel-kicker">LIVE FEED <span class="live-label"><i></i> STREAM</span></div><h2>Pending transactions</h2></div><div class="feed-actions"><span class="feed-count" id="feed-count">0 EVENTS</span><button id="pause-feed" class="outline-btn">Ⅱ PAUSE FEED</button></div></div><div class="table-scroll"><table><thead><tr><th>TRANSACTION HASH</th><th>TYPE</th><th>OBSERVED</th><th>STATUS</th><th></th></tr></thead><tbody id="tx-feed"><tr class="empty-row"><td colspan="5"><div class="empty-state"><div class="empty-symbol">⌁</div><strong>No transactions observed</strong><span>Connect an Ethereum WebSocket endpoint to populate this feed.</span></div></td></tr></tbody></table></div><div class="table-foot"><span>Showing latest observations</span><span>READ-ONLY · NO TRANSACTIONS SENT</span></div></section>
+      <section class="panel mempool-panel" id="mempool"><div class="panel-head"><div><div class="panel-kicker">LIVE FEED <span class="live-label"><i></i> STREAM</span></div><h2>Pending transactions</h2></div><div class="feed-actions"><span class="feed-count" id="feed-count">0 EVENTS</span><button id="pause-feed" class="outline-btn">Ⅱ PAUSE FEED</button></div></div><div class="table-scroll"><table><thead><tr><th>TRANSACTION HASH</th><th>TYPE</th><th>OBSERVED</th><th>STATUS</th><th></th></tr></thead><tbody id="tx-feed"><tr class="empty-row"><td colspan="5"><div class="empty-state"><div class="empty-symbol">⌁</div><strong>No transactions observed</strong><span>Connect to the configured Sepolia WebSocket endpoint to populate this feed.</span></div></td></tr></tbody></table></div><div class="table-foot"><span>Showing latest observations</span><span>READ-ONLY · NO TRANSACTIONS SENT</span></div></section>
       <section class="panel pools-panel" id="pools">
         <div class="panel-head"><div><div class="panel-kicker">ON-CHAIN STATE · UNISWAP + SUSHISWAP V2</div><h2>Discovered liquidity pools</h2></div><span class="feed-count" id="pool-count">0 POOLS</span></div>
         <div class="venue-diagnostics" id="v2-swap-decode-diagnostics" aria-live="polite"><span class="muted">Decoded V2 router methods will appear after matching pending transactions are observed.</span></div>
         <div class="venue-diagnostics" id="v2-venue-diagnostics" aria-live="polite"><span class="muted">Venue lookup diagnostics will appear after the first decoded V2 swap.</span></div>
         <div class="table-scroll"><table><thead><tr><th>VENUE</th><th>PAIR ADDRESS</th><th>TOKEN PATH</th><th>RESERVE 0 · RAW</th><th>RESERVE 1 · RAW</th><th>RESERVE BLOCK TIME</th></tr></thead><tbody id="pool-feed"><tr class="empty-row"><td colspan="6"><div class="empty-state"><div class="empty-symbol">◉</div><strong>No pools discovered yet</strong><span>Verified pool reads appear here after a supported V2 swap is decoded.</span></div></td></tr></tbody></table></div>
-        <div class="table-foot"><span>Factories: Uniswap V2 + SushiSwap V2 · Ethereum mainnet</span><span>READ-ONLY ETH_CALL · RAW TOKEN UNITS</span></div>
+        <div class="table-foot"><span>Factory: Uniswap V2 · Ethereum Sepolia</span><span>READ-ONLY ETH_CALL · RAW TOKEN UNITS</span></div>
       </section>
 
       <section class="panel pools-panel">
         <div class="panel-head"><div><div class="panel-kicker">UNISWAP V3 · LIVE STATE</div><h2>Concentrated liquidity pools</h2></div><span class="feed-count" id="v3-pool-count">0 POOLS</span></div>
         <div class="table-scroll"><table><thead><tr><th>POOL</th><th>TOKEN PATH</th><th>FEE</th><th>TICK</th><th>LIQUIDITY</th><th>OBSERVED</th></tr></thead><tbody id="v3-pool-feed"><tr class="empty-row"><td colspan="6"><div class="empty-state"><div class="empty-symbol">◈</div><strong>No V3 pools discovered yet</strong><span>Verified V3 pool state appears after a supported V3 swap is decoded.</span></div></td></tr></tbody></table></div>
-        <div class="table-foot"><span>Factory: Uniswap V3 · Ethereum mainnet</span><span>READ-ONLY ETH_CALL · SLOT0 + LIQUIDITY</span></div>
+        <div class="table-foot"><span>Factory: Uniswap V3 · Ethereum Sepolia</span><span>READ-ONLY ETH_CALL · SLOT0 + LIQUIDITY</span></div>
       </section>
       <section class="panel compare-panel" id="opportunities">
         <div class="panel-head"><div><div class="panel-kicker">READ-ONLY ROUTE ANALYSIS</div><h2>Cross-venue quote comparison</h2></div><span class="health-badge">SIMULATION ONLY</span></div>
