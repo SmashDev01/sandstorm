@@ -115,7 +115,7 @@ $("deploy").onclick=async()=>{
   if(!source.includes("contract SandstormArbitrageExecutor")||!source.includes("pragma solidity ^0.8.24"))throw new Error("Contract source identity check failed.");
   deployStage="compile";
   status("Compiling Solidity 0.8.24 in a background worker…");
-  const input={language:"Solidity",sources:{"SandstormArbitrageExecutor.sol":{content:source}},settings:{optimizer:{enabled:true,runs:200},viaIR:true,outputSelection:{"*":{"*":["abi","evm.bytecode.object"]}}}};
+  const input={language:"Solidity",sources:{"SandstormArbitrageExecutor.sol":{content:source}},settings:{optimizer:{enabled:true,runs:1},viaIR:true,outputSelection:{"*":{"*":["abi","evm.bytecode.object"]}}}};
   const output=await compileInWorker(input);
   const errors=(output.errors||[]).filter(e=>e.severity==="error");
   if(errors.length)throw new Error(errors.map(e=>e.formattedMessage).join("\n"));
