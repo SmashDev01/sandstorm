@@ -1,7 +1,7 @@
 use serde::Serialize;
 
-pub const UNISWAP_V3_FACTORY: &str = "0x1f98431c8ad98523631ae4a59f267346ea31f984";
-pub const UNISWAP_V3_QUOTER_V2: &str = "0x61ffe014ba17989e743c5f6cb21bf9697530b21e";
+pub const UNISWAP_V3_FACTORY: &str = "0x0227628f3f023bb0b980b67d528571c95c6dac1c";
+pub const UNISWAP_V3_QUOTER_V2: &str = "0xed1f6473345f45b75f8179591dd5ba1888cf2fb3";
 const QUOTE_EXACT_INPUT_SELECTOR: &str = "cdca1753";
 const QUOTE_EXACT_OUTPUT_SELECTOR: &str = "2f80bb1d";
 const GET_POOL_SELECTOR: &str = "1698ee82";
