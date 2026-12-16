@@ -39,13 +39,16 @@ async function compileInWorker(input){
  const workerSource=`
  self.onmessage=async(event)=>{
   try{
+   self.postMessage({stage:"downloading",message:"Downloading the pinned Solidity compiler…"});
    importScripts("https://binaries.soliditylang.org/bin/soljson-v0.8.24+commit.e11b9ed9.js");
+   self.postMessage({stage:"loading-wrapper",message:"Compiler downloaded. Loading its wrapper…"});
    const wrapperModule=await import("https://esm.sh/solc@0.8.24/wrapper");
    const wrapper=wrapperModule.default||wrapperModule;
    if(typeof wrapper!=="function"||!self.Module)throw new Error("Pinned Solidity compiler wrapper failed to initialize.");
    const compiler=wrapper(self.Module);
    const version=compiler.version();
    if(!version.includes("0.8.24")||!version.includes("e11b9ed9"))throw new Error("Unexpected compiler version: "+version);
+   self.postMessage({stage:"compiling",message:"Compiler loaded. Optimizing and compiling the contract…"});
    const output=JSON.parse(compiler.compile(JSON.stringify(event.data)));
    self.postMessage({ok:true,output,version});
   }catch(error){
@@ -59,11 +62,13 @@ async function compileInWorker(input){
  try{
   worker=new Worker(url);
   return await new Promise((resolve,reject)=>{
+   const timeout=setTimeout(()=>reject(new Error("Compiler took longer than 180 seconds on this device. Reload the page and retry on a stronger connection/device; no wallet transaction has been sent.")),180000);
    worker.onmessage=event=>{
-    if(event.data&&event.data.ok)resolve(event.data.output);
-    else reject(new Error(event.data&&event.data.error||"Background compiler failed."));
+    if(event.data&&event.data.stage){status(event.data.message);return;}
+    if(event.data&&event.data.ok){clearTimeout(timeout);resolve(event.data.output);}
+    else{clearTimeout(timeout);reject(new Error(event.data&&event.data.error||"Background compiler failed."));}
    };
-   worker.onerror=event=>reject(new Error(event.message||"Background compiler worker failed to load."));
+   worker.onerror=event=>{clearTimeout(timeout);reject(new Error(event.message||"Background compiler worker failed to load."));};
    worker.postMessage(input);
   });
  }finally{
