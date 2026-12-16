@@ -128,13 +128,12 @@ $("deploy").onclick=async()=>{
   status("Compilation passed. Preparing constructor with your wallet as owner…");
   const args=ethersLib.AbiCoder.defaultAbiCoder().encode(["address"],[account]).slice(2);
   const provider=new ethersLib.BrowserProvider(window.ethereum);
-  const signer=await provider.getSigner();
   deployStage="wallet-send-transaction";
   status("Compilation passed. Requesting deployment approval from MetaMask…");
-  const tx=await signer.sendTransaction({data:"0x"+bytecode+args,value:0});
+  const txHash=await window.ethereum.request({method:"eth_sendTransaction",params:[{from:account,data:"0x"+bytecode+args,value:"0x0"}]});
   deployStage="wait-confirmation";
-  status("MetaMask approved submission. Waiting for Sepolia confirmation…\nTransaction: "+tx.hash);
-  const receipt=await tx.wait();
+  status("MetaMask approved submission. Waiting for Sepolia confirmation…\nTransaction: "+txHash);
+  const receipt=await provider.waitForTransaction(txHash);
   if(!receipt.contractAddress)throw new Error("No contract address in confirmed receipt. Transaction: "+tx.hash);
   deployStage="verify-bytecode";
   const code=await provider.getCode(receipt.contractAddress);
