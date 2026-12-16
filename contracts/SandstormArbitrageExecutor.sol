@@ -28,7 +28,6 @@ interface IV3RouterMinimal {
         address tokenOut;
         uint24 fee;
         address recipient;
-        uint256 deadline;
         uint256 amountIn;
         uint256 amountOutMinimum;
         uint160 sqrtPriceLimitX96;
@@ -176,7 +175,6 @@ contract SandstormArbitrageExecutor {
                     tokenOut: intermediateToken,
                     fee: v3Fee,
                     recipient: address(this),
-                    deadline: deadline,
                     amountIn: amountIn,
                     amountOutMinimum: minIntermediateOut,
                     sqrtPriceLimitX96: 0
@@ -218,7 +216,6 @@ contract SandstormArbitrageExecutor {
                     tokenOut: tokenIn,
                     fee: v3Fee,
                     recipient: address(this),
-                    deadline: deadline,
                     amountIn: intermediateOut,
                     amountOutMinimum: minFinalOut,
                     sqrtPriceLimitX96: 0
