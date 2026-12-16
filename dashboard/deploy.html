@@ -157,7 +157,13 @@ $("deploy").onclick=async()=>{
   deployStage="wallet-send-transaction";
   status("Factory verified. Requesting MetaMask approval for a transaction to the verified factory…");
   const factoryCallData=salt+initCode.slice(2);
-  const txHash=await window.ethereum.request({method:"eth_sendTransaction",params:[{from:sender,to:factory,data:factoryCallData,value:"0x0"}]});
+  const normalizedSender=ethersLib.getAddress(sender);
+  const normalizedFactory=ethersLib.getAddress(factory);
+  const txRequest={from:normalizedSender,to:normalizedFactory,data:factoryCallData,value:"0x0",chainId:"0xaa36a7"};
+  status("Estimating the factory transaction on Sepolia before asking MetaMask to send it…");
+  const estimatedGas=await provider.estimateGas({from:normalizedSender,to:normalizedFactory,data:factoryCallData,value:0n});
+  txRequest.gas=ethersLib.toBeHex((estimatedGas*120n)/100n);
+  const txHash=await window.ethereum.request({method:"eth_sendTransaction",params:[txRequest]});
   deployStage="wait-confirmation";
   status("MetaMask approved submission. Waiting for Sepolia confirmation…\\nTransaction: "+txHash);
   const receipt=await provider.waitForTransaction(txHash);
