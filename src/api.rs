@@ -2814,7 +2814,7 @@ async fn simulate_cross_venue_arbitrage(
     }
 
     let gas_price = rpc_gas_price(&mut socket, 9000).await.ok();
-    const WETH: &str = "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2";
+    const WETH: &str = "0xfff9976782d46cc05630d1f6ebab18b2324d6b14";
     for (index, cycle) in cycles.iter_mut().enumerate() {
         let Some(gross_profit) = cycle
             .gross_profit
@@ -3576,7 +3576,7 @@ mod tests {
             PoolSnapshot {
                 transaction_hash: format!("0x{}", "a".repeat(64)),
                 venue: "Uniswap V2".to_owned(),
-                factory_address: "0x5c69bee701ef814a2b6a3edd4b1652cb9cc5aa6f".to_owned(),
+                factory_address: "0xf62c03e08ada871a0beb309762e260a7a6a880e6".to_owned(),
                 token_in: format!("0x{:040x}", 1),
                 token_out: format!("0x{:040x}", 2),
                 pair_address: format!("0x{:040x}", 3),
@@ -3632,7 +3632,7 @@ mod tests {
             PoolSnapshot {
                 transaction_hash: format!("0x{}", "b".repeat(64)),
                 venue: "Uniswap V2".to_owned(),
-                factory_address: "0x5c69bee701ef814a2b6a3edd4b1652cb9cc5aa6f".to_owned(),
+                factory_address: "0xf62c03e08ada871a0beb309762e260a7a6a880e6".to_owned(),
                 token_in: token_in.clone(),
                 token_out: token_out.clone(),
                 pair_address: format!("0x{:040x}", 3),
@@ -3704,7 +3704,7 @@ mod tests {
             PoolSnapshot {
                 transaction_hash: format!("0x{}", "a".repeat(64)),
                 venue: "Uniswap V2".to_owned(),
-                factory_address: "0x5c69bee701ef814a2b6a3edd4b1652cb9cc5aa6f".to_owned(),
+                factory_address: "0xf62c03e08ada871a0beb309762e260a7a6a880e6".to_owned(),
                 token_in: format!("0x{:040x}", 1),
                 token_out: format!("0x{:040x}", 2),
                 pair_address: format!("0x{:040x}", 3),
@@ -3807,7 +3807,7 @@ mod tests {
             PoolSnapshot {
                 transaction_hash: format!("0x{}", "a".repeat(64)),
                 venue: "Uniswap V2".to_owned(),
-                factory_address: "0x5c69bee701ef814a2b6a3edd4b1652cb9cc5aa6f".to_owned(),
+                factory_address: "0xf62c03e08ada871a0beb309762e260a7a6a880e6".to_owned(),
                 token_in: token_in.clone(),
                 token_out: token_out.clone(),
                 pair_address: format!("0x{:040x}", 3),
@@ -3874,7 +3874,7 @@ mod tests {
             PoolSnapshot {
                 transaction_hash: format!("0x{}", "a".repeat(64)),
                 venue: "Uniswap V2".to_owned(),
-                factory_address: "0x5c69bee701ef814a2b6a3edd4b1652cb9cc5aa6f".to_owned(),
+                factory_address: "0xf62c03e08ada871a0beb309762e260a7a6a880e6".to_owned(),
                 token_in: token_in.clone(),
                 token_out: token_out.clone(),
                 pair_address: format!("0x{:040x}", 3),
@@ -3934,7 +3934,7 @@ mod tests {
             PoolSnapshot {
                 transaction_hash: format!("0x{}", "a".repeat(64)),
                 venue: "Uniswap V2".to_owned(),
-                factory_address: "0x5c69bee701ef814a2b6a3edd4b1652cb9cc5aa6f".to_owned(),
+                factory_address: "0xf62c03e08ada871a0beb309762e260a7a6a880e6".to_owned(),
                 token_in: token0.clone(),
                 token_out: token1.clone(),
                 pair_address: format!("0x{:040x}", 3),
@@ -4037,7 +4037,7 @@ mod tests {
             PoolSnapshot {
                 transaction_hash: format!("0x{}", "a".repeat(64)),
                 venue: "Uniswap V2".to_owned(),
-                factory_address: "0x5c69bee701ef814a2b6a3edd4b1652cb9cc5aa6f".to_owned(),
+                factory_address: "0xf62c03e08ada871a0beb309762e260a7a6a880e6".to_owned(),
                 token_in: format!("0x{:040x}", 1),
                 token_out: format!("0x{:040x}", 2),
                 pair_address: format!("0x{:040x}", 3),
