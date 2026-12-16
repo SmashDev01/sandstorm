@@ -22,7 +22,7 @@ The initial implementation is read-only. It does not load private keys, sign tra
 ## Quick start
 
 1. Copy `.env.example` to `.env`.
-2. Set `ETH_WS_URL` to a WebSocket endpoint from your RPC provider.
+2. Set `SEPOLIA_WS_URL` to a WebSocket endpoint from your RPC provider.
 3. Run `cargo run`.
 
 If `ETH_WS_URL` is not set, Sandstorm starts the dashboard/API in offline mode and keeps running. The dashboard remains available, but live transaction data will not appear until an Ethereum WebSocket endpoint is configured.
@@ -36,7 +36,7 @@ The repository includes a root-level `Dockerfile`, which Railway can detect auto
 1. Sign in to Railway and choose **New Project → Deploy from GitHub repo**.
 2. Connect GitHub if prompted, then select `SmashDev01/sandstorm`.
 3. Wait for the first Docker build and deployment.
-4. Open the Sandstorm service's **Variables** tab and add `ETH_WS_URL` with your provider's secure WebSocket endpoint, for example `wss://eth-mainnet.g.alchemy.com/v2/YOUR_NEW_API_KEY`.
+4. Open the Sandstorm service's **Variables** tab and add `ETH_WS_URL` with your provider's secure WebSocket endpoint, for example `wss://ethereum-sepolia-rpc.publicnode.com`.
 5. Review and deploy the staged variable change.
 6. In **Settings → Networking**, generate a public domain to open the dashboard.
 
@@ -49,7 +49,7 @@ Railway automatically rebuilds and deploys when new commits are pushed to the co
 - `GET /api/status` — connection state and notification counters.
 - `GET /api/transactions` — the latest unique pending transaction hashes observed.
 - `GET /api/opportunities` — pending transactions whose calldata matches known swap-router selectors. These are screening candidates only, not verified arbitrage opportunities or profit estimates.
-- `GET /api/pools` — recently discovered Ethereum-mainnet Uniswap V2 and SushiSwap V2 pair snapshots, including explicit `venue` and `factory_address` identifiers, raw reserves, reserve block timestamp, fetch-observation time, and ERC-20 token decimals when exposed.
+- `GET /api/pools` — recently discovered Ethereum Sepolia Uniswap V2 and SushiSwap V2 pair snapshots, including explicit `venue` and `factory_address` identifiers, raw reserves, reserve block timestamp, fetch-observation time, and ERC-20 token decimals when exposed.
 - `GET /api/pools/v3` — recently discovered Uniswap V3 pool snapshots across the common 100, 500, 3000 and 10000 fee tiers, plus any fee tiers decoded from pending swap calldata. Every screened swap triggers read-only discovery against the configured Uniswap V2 and SushiSwap V2 factories and the Uniswap V3 factory, including explicit V2 venue/factory identity, pool address, fee tier, liquidity, `sqrtPriceX96`, tick, token decimals when available, and observation time. These are pool-state observations, not executable quotes.
 - `POST /api/quote` — read-only constant-product AMM estimate using caller-supplied reserves. Send `amount_in`, `reserve_in`, and `reserve_out` as integer strings, plus `fee_bps` as an integer (for example, `30` for 0.30%).
 - `POST /api/quote/v3` — read-only Uniswap V3 QuoterV2 exact-input route simulation. Send `token_path` (2–10 token addresses), `fee_tiers` (one fee per hop), and `amount_in` as a raw integer string. The endpoint calls QuoterV2 using the configured WebSocket RPC and returns raw `amount_out` and `gas_estimate` values. The current endpoint accepts amounts up to `u128::MAX`.
@@ -77,9 +77,9 @@ The Railway service currently has no attached volume. Its container filesystem i
 
 ## Unsigned executor calldata builder (not an execution service)
 
-- `POST /api/executor/contract-status` — read-only Ethereum-mainnet `eth_getCode` check for a supplied executor address. Reports whether bytecode exists and its byte length; it does not prove source identity, ownership, router approvals, funding, or safety.
+- `POST /api/executor/contract-status` — read-only Ethereum-Sepolia `eth_getCode` check for a supplied executor address. Reports whether bytecode exists and its byte length; it does not prove source identity, ownership, router approvals, funding, or safety.
 - `POST /api/executor/calldata` — ABI-encodes an unsigned call to the owner-controlled executor for either `v2_then_v3` or `v3_then_v2`. Supply the deployed contract address, approved router addresses, token pair, V3 fee tier, raw integer input/minimum amounts, minimum profit, and deadline as strings where applicable.
-- The response contains Ethereum mainnet `chain_id`, `to`, `data`, and `value: 0x0`. The endpoint never signs or submits a transaction.
+- The response contains Ethereum Sepolia `chain_id`, `to`, `data`, and `value: 0x0`. The endpoint never signs or submits a transaction.
 - For `v3_then_v2`, the encoder orders router arguments to match the Solidity function's V3-first signature.
 - This endpoint does not confirm that the contract is deployed, the router addresses are approved, the executor has token balance, the allowances are available, or that the route is currently profitable. Minimum outputs must come from fresh, route-specific quotes. Simulate the exact transaction with the intended sender before any signing.
 
