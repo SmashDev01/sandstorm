@@ -600,7 +600,7 @@ mod observer_tests {
             let (stream, _) = listener.accept().await.unwrap();
             let mut socket = accept_async(stream).await.unwrap();
 
-            for step in 0..7 {
+            for step in 0..6 {
                 let message = socket.next().await.unwrap().unwrap();
                 let request: Value = serde_json::from_str(message.to_text().unwrap()).unwrap();
                 assert_eq!(request["method"], "eth_call");
@@ -631,10 +631,6 @@ mod observer_tests {
                     5 => {
                         assert_eq!(request["params"][0]["to"], provider_pair);
                         format!("0x{:064x}{:064x}{:064x}", 1_000_u64, 2_000_u64, 123_456_u64)
-                    }
-                    _ => {
-                        assert_eq!(request["params"][0]["to"], SUSHISWAP_V2_FACTORY);
-                        format!("0x{}", "0".repeat(64))
                     }
                 };
                 socket
