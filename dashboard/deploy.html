@@ -143,15 +143,29 @@ $("deploy").onclick=async()=>{
   }else{var txData="0x"+bytecode+args;}
   const activeChain=await window.ethereum.request({method:"eth_chainId"});
   if(BigInt(activeChain)!==BigInt(CHAIN_ID))throw new Error("Wallet network changed. Switch back to Sepolia.");
-  const txHash=await window.ethereum.request({method:"eth_sendTransaction",params:[{from:sender,data:txData,value:"0x0",chainId:"0xaa36a7"}]});
+  const factory="0x4e59b44847b379578588920ca78fbf26c0b4956c";
+  const expectedFactoryCode="0x7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe03601600081602082378035828234f58015156039578182fd5b8082525050506014600cf3";
+  deployStage="verify-deployment-factory";
+  status("Verifying the existing Sepolia CREATE2 deployment factory…");
+  const factoryCode=await provider.getCode(factory);
+  if(factoryCode.toLowerCase()!==expectedFactoryCode.toLowerCase())throw new Error("Expected CREATE2 factory bytecode is not present at the known Sepolia address. Refusing to deploy.");
+  const salt="0x"+"00".repeat(31)+"01";
+  const initCode=txData;
+  const predicted=ethersLib.getCreate2Address(factory,salt,ethersLib.keccak256(initCode));
+  const existing=await provider.getCode(predicted);
+  if(existing&&existing!=="0x")throw new Error("A contract already exists at predicted address: "+predicted);
+  deployStage="wallet-send-transaction";
+  status("Factory verified. Requesting MetaMask approval for a transaction to the verified factory…");
+  const factoryCallData=salt+initCode.slice(2);
+  const txHash=await window.ethereum.request({method:"eth_sendTransaction",params:[{from:sender,to:factory,data:factoryCallData,value:"0x0"}]});
   deployStage="wait-confirmation";
-  status("MetaMask approved submission. Waiting for Sepolia confirmation…\nTransaction: "+txHash);
+  status("MetaMask approved submission. Waiting for Sepolia confirmation…\\nTransaction: "+txHash);
   const receipt=await provider.waitForTransaction(txHash);
-  if(!receipt.contractAddress)throw new Error("No contract address in confirmed receipt. Transaction: "+tx.hash);
+  if(!receipt||Number(receipt.status)!==1)throw new Error("Factory deployment transaction reverted. Transaction: "+txHash);
   deployStage="verify-bytecode";
-  const code=await provider.getCode(receipt.contractAddress);
-  if(!code||code==="0x")throw new Error("Receipt had an address, but deployed bytecode verification failed. Transaction: "+tx.hash);
-  status("DEPLOYED AND BYTECODE VERIFIED ON SEPOLIA ✓\nContract: "+receipt.contractAddress+"\nTransaction: "+tx.hash+"\nBlock: "+receipt.blockNumber+"\nOwner: "+account+"\n\nThis does not approve routers, fund the contract, or enable trading.");
+  const code=await provider.getCode(predicted);
+  if(!code||code==="0x")throw new Error("Factory transaction confirmed but no contract bytecode appeared at predicted address "+predicted+". Transaction: "+txHash);
+  status("DEPLOYED AND BYTECODE VERIFIED ON SEPOLIA ✓\\nContract: "+predicted+"\\nTransaction: "+txHash+"\\nBlock: "+receipt.blockNumber+"\\nOwner: "+account+"\\n\\nThis does not approve routers, fund the contract, or enable trading.");
  }catch(e){
   const detail=e.info?.error?.message||e.error?.message||e.data?.message||e.message||String(e);
   const code=e.info?.error?.code??e.error?.code??e.code??"";
