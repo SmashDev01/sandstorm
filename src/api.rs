@@ -1072,7 +1072,7 @@ where
     }
 }
 
-// Read-only mainnet code-presence check; this does not validate executor identity or configuration.
+// Read-only Sepolia code-presence check; this does not validate executor identity or configuration.
 #[derive(Deserialize)]
 struct ExecutorContractStatusRequest {
     contract_address: String,
@@ -1264,7 +1264,7 @@ async fn executor_contract_status(
                     next_step: if deployed {
                         "Bytecode exists at this address. Verify source, owner, approved routers, token balances and allowances before any simulation."
                     } else {
-                        "No contract bytecode exists at this address on Ethereum mainnet. Deploy the contract first."
+                        "No contract bytecode exists at this address on Ethereum Sepolia. Deploy the contract first."
                     },
                     warning: "Bytecode presence alone does not prove this is the Sandstorm executor, that it is safe, or that it is configured correctly. This check is read-only and sends no transaction."
                 }));
@@ -1371,7 +1371,7 @@ async fn executor_calldata(
         data,
         value: "0x0",
         execution: "unsigned_calldata_only_no_signing_or_submission",
-        warning: "This endpoint does not verify contract deployment, router allowlists, balances, allowances, live quotes, or profitability. Derive minimum outputs from fresh on-chain quotes, verify the contract and router addresses on Ethereum mainnet, and simulate the exact transaction before signing.",
+        warning: "This endpoint does not verify contract deployment, router allowlists, balances, allowances, live quotes, or profitability. Derive minimum outputs from fresh on-chain quotes, verify the contract and router addresses on Ethereum Sepolia, and simulate the exact transaction before signing.",
     }))
 }
 
