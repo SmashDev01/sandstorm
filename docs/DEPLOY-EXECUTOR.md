@@ -6,6 +6,10 @@
 
 The executor has passed the repository's Solidity compile, local mock-router tests, and Ethereum-mainnet-fork loss-guard tests. Those tests do not constitute an independent security audit, do not establish profitability, and do not make a mainnet deployment safe. Do not fund or deploy it for live trading until the source and configuration have been independently reviewed.
 
+## Existing Sepolia instance warning
+
+The instance deployed earlier at `0xB0c8F0eb0138B38D23A188c090F206B3bA946580` was built with the legacy Uniswap V3 `ISwapRouter` tuple, which includes a `deadline`. It is **not compatible** with Uniswap Sepolia `SwapRouter02` (`0x3bFA4769FB09eefC5a80d6E87c3B9C650f7Ae48E`), whose `ExactInputSingleParams` omits `deadline`. Do not approve that router on the old instance or fund it. The corrected source now matches SwapRouter02; deploy a fresh Sepolia instance from the updated source and verify its bytecode before configuring allowlists.
+
 ## Deploy to a test network first
 
 Use Foundry on a trusted computer. Install Foundry from its official installation instructions, clone this repository, then run:
