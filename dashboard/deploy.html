@@ -39,10 +39,15 @@ async function compileInWorker(input){
  const workerSource=`
  self.onmessage=async(event)=>{
   try{
-   const module=await import("https://esm.sh/solc@0.8.24");
-   const compiler=module.default;
+   importScripts("https://binaries.soliditylang.org/bin/soljson-v0.8.24+commit.e11b9ed9.js");
+   const wrapperModule=await import("https://esm.sh/solc@0.8.24/wrapper");
+   const wrapper=wrapperModule.default||wrapperModule;
+   if(typeof wrapper!=="function"||!self.Module)throw new Error("Pinned Solidity compiler wrapper failed to initialize.");
+   const compiler=wrapper(self.Module);
+   const version=compiler.version();
+   if(!version.includes("0.8.24")||!version.includes("e11b9ed9"))throw new Error("Unexpected compiler version: "+version);
    const output=JSON.parse(compiler.compile(JSON.stringify(event.data)));
-   self.postMessage({ok:true,output});
+   self.postMessage({ok:true,output,version});
   }catch(error){
    self.postMessage({ok:false,error:error&&error.message?error.message:String(error)});
   }
@@ -52,7 +57,7 @@ async function compileInWorker(input){
  const url=URL.createObjectURL(blob);
  let worker;
  try{
-  worker=new Worker(url,{type:"module"});
+  worker=new Worker(url);
   return await new Promise((resolve,reject)=>{
    worker.onmessage=event=>{
     if(event.data&&event.data.ok)resolve(event.data.output);
