@@ -1173,7 +1173,10 @@ async fn executor_contract_status(
                 if chain_id != crate::network::CHAIN_ID {
                     return Err((
                         StatusCode::PRECONDITION_FAILED,
-                        format!("Executor status endpoint is {}-only; RPC reports chain ID {chain_id}.", crate::network::CHAIN_NAME),
+                        format!(
+                            "Executor status endpoint is {}-only; RPC reports chain ID {chain_id}.",
+                            crate::network::CHAIN_NAME
+                        ),
                     ));
                 }
                 break;
