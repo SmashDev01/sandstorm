@@ -1435,7 +1435,7 @@ async fn executor_calldata(
         "Invalid router/token address, fee, amount, minimum output, or deadline".to_owned(),
     ))?;
     Ok(Json(ExecutorCalldataResponse {
-        chain_id: 1,
+        chain_id: crate::network::CHAIN_ID,
         to: request.contract_address,
         data,
         value: "0x0",
