@@ -3,8 +3,9 @@ use crate::{
     opportunity::OpportunityCandidate,
     pool::{
         decode_decimals, decode_pair_address, decode_reserves, decode_token_address,
-        encode_decimals, encode_get_pair, encode_get_reserves, encode_token0, encode_token1,
-        eth_call_request, encode_v2_get_amounts_out, decode_v2_get_amounts_out, UNISWAP_V2_ROUTER, PoolSnapshot, V2_VENUES,
+        decode_v2_get_amounts_out, encode_decimals, encode_get_pair, encode_get_reserves,
+        encode_token0, encode_token1, encode_v2_get_amounts_out, eth_call_request, PoolSnapshot,
+        UNISWAP_V2_ROUTER, V2_VENUES,
     },
     quote::constant_product_amount_out,
     simulator::{estimate_v2_round_trip, V2RoundTripInput},
@@ -2676,14 +2677,21 @@ async fn simulate_cross_venue_arbitrage(
     let mut cycles = Vec::with_capacity(v3_pools.len() * 2 + v3_pools.len() * v3_pools.len());
     let mut request_id = 4000_u64;
 
-    if let (Some(_pool), Some((_reserve_in, _reserve_out))) =
-        (v2_pool.as_ref(), v2_quote)
-    {
+    if let (Some(_pool), Some((_reserve_in, _reserve_out))) = (v2_pool.as_ref(), v2_quote) {
         let v2_forward_out = quote_v2_exact_input_rpc(
-            &mut socket, request_id, &request.token_in, &request.token_out, amount_in,
+            &mut socket,
+            request_id,
+            &request.token_in,
+            &request.token_out,
+            amount_in,
         )
         .await
-        .map_err(|error| (StatusCode::BAD_GATEWAY, format!("Exact V2 forward quote failed: {error}")))?;
+        .map_err(|error| {
+            (
+                StatusCode::BAD_GATEWAY,
+                format!("Exact V2 forward quote failed: {error}"),
+            )
+        })?;
         request_id += 1;
         for pool in &v3_pools {
             match quote_v3_exact_input_rpc(
@@ -2743,8 +2751,14 @@ async fn simulate_cross_venue_arbitrage(
             {
                 Ok((v3_forward_out, gas_estimate)) => {
                     let reverse_out = quote_v2_exact_input_rpc(
-                        &mut socket, request_id, &request.token_out, &request.token_in, v3_forward_out,
-                    ).await.ok();
+                        &mut socket,
+                        request_id,
+                        &request.token_out,
+                        &request.token_in,
+                        v3_forward_out,
+                    )
+                    .await
+                    .ok();
                     request_id += 1;
                     cycles.push(match reverse_out {
                         Some(returned) => CrossVenueCycle {

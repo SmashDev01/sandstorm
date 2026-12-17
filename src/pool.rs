@@ -54,13 +54,19 @@ pub const UNISWAP_V2_ROUTER: &str = "0xee567fe1712faf6149d80d1ae6934e354124cfe3"
 const GET_AMOUNTS_OUT_SELECTOR: &str = "1f00ca74";
 
 /// Encodes Router02.getAmountsOut(amountIn, [tokenIn, tokenOut]).
-pub fn encode_v2_get_amounts_out(amount_in: u128, token_in: &str, token_out: &str) -> Option<String> {
+pub fn encode_v2_get_amounts_out(
+    amount_in: u128,
+    token_in: &str,
+    token_out: &str,
+) -> Option<String> {
     if amount_in == 0 || normalize_address(token_in)? == normalize_address(token_out)? {
         return None;
     }
     Some(format!(
         "0x{GET_AMOUNTS_OUT_SELECTOR}{:064x}{:064x}{:064x}{}{}",
-        amount_in, 64, 2,
+        amount_in,
+        64,
+        2,
         encode_address_word(token_in)?,
         encode_address_word(token_out)?
     ))
@@ -79,7 +85,6 @@ pub fn decode_v2_get_amounts_out(result: &str) -> Option<u128> {
     }
     u128::from_str_radix(&raw[192..256], 16).ok()
 }
-
 
 fn normalize_address(address: &str) -> Option<String> {
     let raw = address.strip_prefix("0x").unwrap_or(address);
@@ -189,8 +194,8 @@ pub fn orient_reserves(
 mod tests {
     use super::{
         decode_decimals, decode_pair_address, decode_reserves, decode_token_address,
-        encode_decimals, encode_get_pair, encode_get_reserves, encode_token0, encode_token1,
-        eth_call_request, orient_reserves, encode_v2_get_amounts_out, decode_v2_get_amounts_out,
+        decode_v2_get_amounts_out, encode_decimals, encode_get_pair, encode_get_reserves,
+        encode_token0, encode_token1, encode_v2_get_amounts_out, eth_call_request, orient_reserves,
     };
 
     fn address(value: u8) -> String {
