@@ -239,13 +239,23 @@ pub async fn serve(
     state: AppState,
     port: u16,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    if let Ok(endpoint) = crate::network::websocket_url_env() {
-        if !endpoint.trim().is_empty() {
-            let scanner_state = state.clone();
-            tokio::spawn(async move {
-                proactive_market_scan_loop(endpoint, scanner_state).await;
-            });
+    // The periodic scanner opens its own RPC socket. Keep it opt-in so the
+    // pending-transaction observer and on-demand diagnostics do not compete
+    // for a shared public RPC quota by default.
+    let proactive_scan_enabled = std::env::var("SANDSTORM_PROACTIVE_SCAN")
+        .map(|value| value.eq_ignore_ascii_case("true") || value == "1")
+        .unwrap_or(false);
+    if proactive_scan_enabled {
+        if let Ok(endpoint) = crate::network::websocket_url_env() {
+            if !endpoint.trim().is_empty() {
+                let scanner_state = state.clone();
+                tokio::spawn(async move {
+                    proactive_market_scan_loop(endpoint, scanner_state).await;
+                });
+            }
         }
+    } else {
+        tracing::info!("periodic market scanner disabled; enable SANDSTORM_PROACTIVE_SCAN=true to opt in");
     }
 
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", port)).await?;
