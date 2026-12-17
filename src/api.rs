@@ -212,6 +212,7 @@ pub fn app(state: AppState) -> Router {
         .route("/api/quote/pool", post(quote_from_pool))
         .route("/api/quote/v3", post(quote_v3))
         .route("/api/diagnostics/v3-quote", get(v3_quote_diagnostics))
+        .route("/api/diagnostics/arbitrage", get(arbitrage_diagnostics))
         .route("/api/compare/v3", post(compare_v3))
         .route("/api/compare", post(compare_cross_protocol))
         .route(
@@ -2501,6 +2502,19 @@ async fn proactive_market_scan_loop(endpoint: String, state: AppState) {
 
         tokio::time::sleep(std::time::Duration::from_secs(60)).await;
     }
+}
+
+/// Read-only Sepolia cross-venue WETH/USDC cycle simulation for diagnostics.
+async fn arbitrage_diagnostics(
+    State(state): State<AppState>,
+) -> Result<Json<CrossVenueArbitrageSimulation>, (StatusCode, String)> {
+    let request = CrossProtocolCompareRequest {
+        token_in: "0xfff9976782d46cc05630d1f6ebab18b2324d6b14".to_owned(),
+        token_out: "0x1c7d4b196cb0c7b01d743fbc6116a902379c7238".to_owned(),
+        amount_in: "1000000000000000".to_owned(),
+        v2_fee_bps: 30,
+    };
+    simulate_cross_venue_arbitrage(State(state), Json(request)).await
 }
 
 async fn simulate_cross_venue_arbitrage(
