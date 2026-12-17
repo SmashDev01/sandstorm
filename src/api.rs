@@ -4,7 +4,7 @@ use crate::{
     pool::{
         decode_decimals, decode_pair_address, decode_reserves, decode_token_address,
         encode_decimals, encode_get_pair, encode_get_reserves, encode_token0, encode_token1,
-        eth_call_request, PoolSnapshot, V2_VENUES,
+        eth_call_request, encode_v2_get_amounts_out, decode_v2_get_amounts_out, UNISWAP_V2_ROUTER, PoolSnapshot, V2_VENUES,
     },
     quote::constant_product_amount_out,
     simulator::{estimate_v2_round_trip, V2RoundTripInput},
@@ -2074,6 +2074,7 @@ struct CrossVenueArbitrageSimulation {
     amount_in: String,
     v2_pool_address: Option<String>,
     v2_fee_bps_assumption: u16,
+    v2_quote_method: &'static str,
     v2_reserve_age_secs: Option<u64>,
     cycles: Vec<CrossVenueCycle>,
     best_gross_return_index: Option<usize>,
@@ -2143,6 +2144,23 @@ where
             _ => {}
         }
     }
+}
+
+async fn quote_v2_exact_input_rpc<S>(
+    socket: &mut WebSocketStream<S>,
+    request_id: u64,
+    token_in: &str,
+    token_out: &str,
+    amount_in: u128,
+) -> Result<u128, String>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    let calldata = encode_v2_get_amounts_out(amount_in, token_in, token_out)
+        .ok_or_else(|| "Invalid V2 path or input amount".to_owned())?;
+    let result = rpc_eth_call(socket, request_id, UNISWAP_V2_ROUTER, &calldata).await?;
+    decode_v2_get_amounts_out(&result)
+        .ok_or_else(|| "Uniswap V2 Router02 returned malformed getAmountsOut data".to_owned())
 }
 
 async fn rpc_gas_price<S>(socket: &mut WebSocketStream<S>, request_id: u64) -> Result<u128, String>
@@ -2605,13 +2623,7 @@ async fn simulate_cross_venue_arbitrage(
                 "Stored V2 pool token orientation is inconsistent".to_owned(),
             ));
         };
-        let forward_out =
-            constant_product_amount_out(amount_in, reserve_in, reserve_out, request.v2_fee_bps)
-                .ok_or((
-                    StatusCode::BAD_REQUEST,
-                    "V2 forward quote inputs are invalid or arithmetic overflowed".to_owned(),
-                ))?;
-        Some((reserve_in, reserve_out, forward_out))
+        Some((reserve_in, reserve_out))
     } else {
         None
     };
@@ -2664,9 +2676,15 @@ async fn simulate_cross_venue_arbitrage(
     let mut cycles = Vec::with_capacity(v3_pools.len() * 2 + v3_pools.len() * v3_pools.len());
     let mut request_id = 4000_u64;
 
-    if let (Some(_pool), Some((reserve_in, reserve_out, v2_forward_out))) =
+    if let (Some(_pool), Some((reserve_in, reserve_out))) =
         (v2_pool.as_ref(), v2_quote)
     {
+        let v2_forward_out = quote_v2_exact_input_rpc(
+            &mut socket, request_id, &request.token_in, &request.token_out, amount_in,
+        )
+        .await
+        .map_err(|error| (StatusCode::BAD_GATEWAY, format!("Exact V2 forward quote failed: {error}")))?;
+        request_id += 1;
         for pool in &v3_pools {
             match quote_v3_exact_input_rpc(
                 &mut socket,
@@ -2724,12 +2742,10 @@ async fn simulate_cross_venue_arbitrage(
             .await
             {
                 Ok((v3_forward_out, gas_estimate)) => {
-                    let reverse_out = constant_product_amount_out(
-                        v3_forward_out,
-                        reserve_out,
-                        reserve_in,
-                        request.v2_fee_bps,
-                    );
+                    let reverse_out = quote_v2_exact_input_rpc(
+                        &mut socket, request_id, &request.token_out, &request.token_in, v3_forward_out,
+                    ).await.ok();
+                    request_id += 1;
                     cycles.push(match reverse_out {
                         Some(returned) => CrossVenueCycle {
                             route: "uniswap_v3_then_uniswap_v2",
@@ -2999,6 +3015,7 @@ async fn simulate_cross_venue_arbitrage(
         amount_in: request.amount_in,
         v2_pool_address: v2_pool.as_ref().map(|pool| pool.pair_address.clone()),
         v2_fee_bps_assumption: request.v2_fee_bps,
+        v2_quote_method: "Uniswap V2 Router02 getAmountsOut eth_call (exact router quote)",
         v2_reserve_age_secs: v2_pool.as_ref().map(|pool| now.saturating_sub(pool.observed_at_unix_secs)),
         cycles,
         best_gross_return_index,
@@ -3006,7 +3023,7 @@ async fn simulate_cross_venue_arbitrage(
         gas_margin_bps: 2000,
         gas_model: "heuristic: QuoterV2 gas estimate + fixed route overhead + 20% margin; not exact router eth_estimateGas",
         model: "two_leg_v2_v3_and_v3_v3_round_trip_net_estimate",
-        limitations: "Read-only spot quotes use Uniswap V3 QuoterV2 and recently observed V2 reserves. V2 pricing uses constant-product math with an assumed 30 bps fee. Gas is a heuristic: QuoterV2 gas estimates plus fixed route overhead (150,000 gas for V2/V3; 100,000 for V3/V3), priced using eth_gasPrice with a 20% margin. This is NOT an eth_estimateGas result from executable router calldata; actual transaction gas may differ materially. V2 reserve age is reported; V3 quotes are fetched at evaluation time. Excludes block-ordering changes, token taxes, MEV competition, and execution risk. No transaction is signed or sent.",
+        limitations: "Read-only spot quotes use Uniswap V3 QuoterV2 and exact Uniswap V2 Router02 getAmountsOut eth_call results. V2 reserve snapshots are used only to identify and age-check the pair; the V2 quote itself is obtained from the router. Gas is a heuristic: QuoterV2 gas estimates plus fixed route overhead (150,000 gas for V2/V3; 100,000 for V3/V3), priced using eth_gasPrice with a 20% margin. This is NOT an eth_estimateGas result from executable router calldata; actual transaction gas may differ materially. V2 reserve age is reported; V3 quotes are fetched at evaluation time. Excludes block-ordering changes, token taxes, MEV competition, and execution risk. No transaction is signed or sent.",
     }))
 }
 
