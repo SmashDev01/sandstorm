@@ -100,11 +100,17 @@ async fn main() {
                     error!(error = %err, "Ethereum WebSocket observer failed");
                 }
                 set_connected(&state, false).await;
-                warn!(retry_seconds = retry_delay.as_secs(), "Ethereum WebSocket observer stopped; backing off before reconnect");
+                warn!(
+                    retry_seconds = retry_delay.as_secs(),
+                    "Ethereum WebSocket observer stopped; backing off before reconnect"
+                );
                 tokio::time::sleep(retry_delay).await;
-                retry_delay = std::cmp::min(retry_delay.saturating_mul(2), std::time::Duration::from_secs(300));
+                retry_delay = std::cmp::min(
+                    retry_delay.saturating_mul(2),
+                    std::time::Duration::from_secs(300),
+                );
             }
-        },
+        }
         _ => {
             warn!(
                 "SEPOLIA_WS_URL is not configured; dashboard API remains available in offline mode"
