@@ -211,6 +211,7 @@ pub fn app(state: AppState) -> Router {
         .route("/api/arbitrage/simulate-v2", post(simulate_v2_round_trip))
         .route("/api/quote/pool", post(quote_from_pool))
         .route("/api/quote/v3", post(quote_v3))
+        .route("/api/diagnostics/v3-quote", get(v3_quote_diagnostics))
         .route("/api/compare/v3", post(compare_v3))
         .route("/api/compare", post(compare_cross_protocol))
         .route(
@@ -660,6 +661,67 @@ fn format_token_units(amount: u128, decimals: u8) -> String {
     } else {
         format!("{whole}.{fraction}")
     }
+}
+
+#[derive(Serialize)]
+struct V3QuoteDiagnosticTier {
+    fee_tier: u32,
+    amount_out: Option<String>,
+    gas_estimate: Option<String>,
+    error: Option<String>,
+}
+
+/// Read-only live Sepolia diagnostic for the WETH/USDC QuoterV2 path.
+/// This endpoint sends only eth_call requests and never signs or submits a transaction.
+async fn v3_quote_diagnostics() -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    const WETH: &str = "0xfff9976782d46cc05630d1f6ebab18b2324d6b14";
+    const USDC: &str = "0x1c7d4b196cb0c7b01d743fbc6116a902379c7238";
+    const AMOUNT_IN: u128 = 1_000_000_000_000_000; // 0.001 Sepolia WETH
+    let endpoint = crate::network::websocket_url_env().map_err(|error| (
+        StatusCode::SERVICE_UNAVAILABLE,
+        format!("Sepolia WebSocket endpoint unavailable: {error}"),
+    ))?;
+    let (mut socket, _) = connect_async(&endpoint).await.map_err(|error| (
+        StatusCode::BAD_GATEWAY,
+        format!("Sepolia RPC WebSocket connection failed: {error}"),
+    ))?;
+    let path = vec![WETH.to_owned(), USDC.to_owned()];
+    let mut tiers = Vec::new();
+    for (index, fee_tier) in [100_u32, 500, 3000, 10000].into_iter().enumerate() {
+        match quote_v3_exact_input_rpc(
+            &mut socket,
+            8700 + index as u64,
+            &path,
+            fee_tier,
+            AMOUNT_IN,
+        ).await {
+            Ok((amount_out, gas_estimate)) => tiers.push(V3QuoteDiagnosticTier {
+                fee_tier,
+                amount_out: Some(amount_out.to_string()),
+                gas_estimate: Some(gas_estimate.to_string()),
+                error: None,
+            }),
+            Err(error) => tiers.push(V3QuoteDiagnosticTier {
+                fee_tier,
+                amount_out: None,
+                gas_estimate: None,
+                error: Some(error),
+            }),
+        }
+    }
+    let successful_quotes = tiers.iter().filter(|tier| tier.amount_out.is_some()).count();
+    Ok(Json(serde_json::json!({
+        "chain_id": crate::network::CHAIN_ID,
+        "chain_name": crate::network::CHAIN_NAME,
+        "token_in": WETH,
+        "token_out": USDC,
+        "amount_in": AMOUNT_IN.to_string(),
+        "amount_in_human": "0.001 WETH",
+        "quoter": UNISWAP_V3_QUOTER_V2,
+        "successful_quotes": successful_quotes,
+        "checked_fee_tiers": tiers,
+        "execution": "read_only_eth_call_no_signing_no_submission"
+    })))
 }
 
 #[derive(Deserialize)]
