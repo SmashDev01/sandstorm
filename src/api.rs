@@ -255,7 +255,9 @@ pub async fn serve(
             }
         }
     } else {
-        tracing::info!("periodic market scanner disabled; enable SANDSTORM_PROACTIVE_SCAN=true to opt in");
+        tracing::info!(
+            "periodic market scanner disabled; enable SANDSTORM_PROACTIVE_SCAN=true to opt in"
+        );
     }
 
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", port)).await?;
