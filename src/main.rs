@@ -87,17 +87,23 @@ async fn main() {
         }
     });
 
-    let pool_slots = Arc::new(Semaphore::new(2));
+    // Keep only one expensive pool-discovery task in flight. If one is already
+    // running, skip new candidates instead of building an unbounded RPC backlog.
+    let pool_slots = Arc::new(Semaphore::new(1));
     match crate::network::websocket_url_env() {
-        Ok(endpoint) if !endpoint.trim().is_empty() => loop {
-            if let Err(err) =
-                observe_pending_transactions(&endpoint, state.clone(), pool_slots.clone()).await
-            {
-                error!(error = %err, "Ethereum WebSocket observer failed");
+        Ok(endpoint) if !endpoint.trim().is_empty() => {
+            let mut retry_delay = std::time::Duration::from_secs(10);
+            loop {
+                if let Err(err) =
+                    observe_pending_transactions(&endpoint, state.clone(), pool_slots.clone()).await
+                {
+                    error!(error = %err, "Ethereum WebSocket observer failed");
+                }
+                set_connected(&state, false).await;
+                warn!(retry_seconds = retry_delay.as_secs(), "Ethereum WebSocket observer stopped; backing off before reconnect");
+                tokio::time::sleep(retry_delay).await;
+                retry_delay = std::cmp::min(retry_delay.saturating_mul(2), std::time::Duration::from_secs(300));
             }
-            set_connected(&state, false).await;
-            warn!("Ethereum WebSocket observer stopped; retrying in 5 seconds");
-            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
         },
         _ => {
             warn!(
@@ -490,7 +496,7 @@ async fn observe_pending_transactions(
                                             let slots = pool_slots.clone();
                                             let transaction_hash = candidate.hash;
                                             tokio::spawn(async move {
-                                                let Ok(_permit) = slots.acquire_owned().await else { return; };
+                                                let Ok(_permit) = slots.try_acquire_owned() else { return; };
                                                 let v2_result = discover_candidate_pools(
                                                     &endpoint,
                                                     &state,
