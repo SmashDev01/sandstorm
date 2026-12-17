@@ -2160,8 +2160,14 @@ where
     let calldata = encode_v2_get_amounts_out(amount_in, token_in, token_out)
         .ok_or_else(|| "Invalid V2 path or input amount".to_owned())?;
     let result = rpc_eth_call(socket, request_id, UNISWAP_V2_ROUTER, &calldata).await?;
-    decode_v2_get_amounts_out(&result)
-        .ok_or_else(|| "Uniswap V2 Router02 returned malformed getAmountsOut data".to_owned())
+    decode_v2_get_amounts_out(&result).ok_or_else(|| {
+        let preview = result.chars().take(66).collect::<String>();
+        format!(
+            "Uniswap V2 Router02 returned malformed getAmountsOut data (hex chars including 0x: {}, response prefix: {})",
+            result.len(),
+            if preview.is_empty() { "<empty>".to_owned() } else { preview }
+        )
+    })
 }
 
 async fn rpc_gas_price<S>(socket: &mut WebSocketStream<S>, request_id: u64) -> Result<u128, String>
