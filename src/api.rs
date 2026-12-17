@@ -2147,6 +2147,57 @@ where
     }
 }
 
+async fn rpc_read_string<S>(
+    socket: &mut WebSocketStream<S>,
+    request_id: u64,
+    method: &str,
+    params: serde_json::Value,
+) -> Result<String, String>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    let request = serde_json::json!({
+        "jsonrpc": "2.0",
+        "id": request_id,
+        "method": method,
+        "params": params
+    });
+    socket
+        .send(Message::Text(request.to_string().into()))
+        .await
+        .map_err(|error| format!("{method} RPC send failed: {error}"))?;
+    loop {
+        let message = socket
+            .next()
+            .await
+            .ok_or_else(|| format!("RPC closed during {method}"))?
+            .map_err(|error| format!("{method} RPC receive failed: {error}"))?;
+        match message {
+            Message::Text(text) => {
+                let response: serde_json::Value = serde_json::from_str(&text)
+                    .map_err(|error| format!("Invalid {method} RPC JSON: {error}"))?;
+                if response.get("id").and_then(serde_json::Value::as_u64) != Some(request_id) {
+                    continue;
+                }
+                if let Some(error) = response.get("error") {
+                    return Err(format!("{method} RPC failed: {error}"));
+                }
+                return response
+                    .get("result")
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::to_owned)
+                    .ok_or_else(|| format!("{method} RPC response omitted string result"));
+            }
+            Message::Ping(payload) => socket
+                .send(Message::Pong(payload))
+                .await
+                .map_err(|error| format!("{method} RPC pong failed: {error}"))?,
+            Message::Close(_) => return Err(format!("RPC closed during {method}")),
+            _ => {}
+        }
+    }
+}
+
 async fn quote_v2_exact_input_rpc<S>(
     socket: &mut WebSocketStream<S>,
     request_id: u64,
@@ -2157,6 +2208,37 @@ async fn quote_v2_exact_input_rpc<S>(
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
+    let chain_id = rpc_read_string(
+        socket,
+        request_id.wrapping_add(1_000_000),
+        "eth_chainId",
+        serde_json::json!([]),
+    )
+    .await?;
+    let chain_id = u64::from_str_radix(chain_id.strip_prefix("0x").unwrap_or(&chain_id), 16)
+        .map_err(|_| format!("RPC returned invalid eth_chainId: {chain_id}"))?;
+    if chain_id != crate::network::CHAIN_ID {
+        return Err(format!(
+            "Wrong RPC network: expected Sepolia chain ID {}, received {}",
+            crate::network::CHAIN_ID,
+            chain_id
+        ));
+    }
+
+    let router_code = rpc_read_string(
+        socket,
+        request_id.wrapping_add(2_000_000),
+        "eth_getCode",
+        serde_json::json!([UNISWAP_V2_ROUTER, "latest"]),
+    )
+    .await?;
+    if router_code == "0x" || router_code == "0x0" || router_code.is_empty() {
+        return Err(format!(
+            "No contract bytecode at Uniswap V2 Router02 {} on Sepolia; check SEPOLIA_WS_URL",
+            UNISWAP_V2_ROUTER
+        ));
+    }
+
     let calldata = encode_v2_get_amounts_out(amount_in, token_in, token_out)
         .ok_or_else(|| "Invalid V2 path or input amount".to_owned())?;
     let result = rpc_eth_call(socket, request_id, UNISWAP_V2_ROUTER, &calldata).await?;
