@@ -103,7 +103,13 @@ The API exposes `POST /api/gas/estimate` for Ethereum JSON-RPC `eth_estimateGas`
 The example addresses and calldata are placeholders, not a runnable swap. A successful result estimates gas only for the exact supplied transaction fields and the RPC node's latest state. The node may reject a simulation if the sender lacks ETH, token balance, or allowance, or if the calldata would revert. This endpoint does not construct router calldata, guarantee future execution, sign, or submit transactions. The dashboard's cross-venue cycle gas remains explicitly heuristic until a supported route builder supplies the actual router call and sender context.
 
 
-## Atomic executor contract (not deployed)
+
+
+## Sepolia V3 quote diagnostics
+
+`GET /api/diagnostics/v3-quote` performs read-only `eth_call` requests against the configured Sepolia Uniswap QuoterV2 for 0.001 WETH → USDC at fee tiers 100, 500, 3000, and 10000. It returns each tier's output amount and QuoterV2 gas estimate, or the exact RPC/revert error for that tier. It never signs or submits a transaction. This diagnostic is intended to isolate quote/RPC failures; it is not an arbitrage profitability check.
+
+## Atomic executor contract (Sepolia test deployment)
 
 `contracts/SandstormArbitrageExecutor.sol` contains an owner-controlled, pre-funded two-venue executor for V2→V3 and V3→V2 routes. It:
 - only calls router addresses explicitly approved by the owner;
