@@ -2676,7 +2676,7 @@ async fn simulate_cross_venue_arbitrage(
     let mut cycles = Vec::with_capacity(v3_pools.len() * 2 + v3_pools.len() * v3_pools.len());
     let mut request_id = 4000_u64;
 
-    if let (Some(_pool), Some((reserve_in, reserve_out))) =
+    if let (Some(_pool), Some((_reserve_in, _reserve_out))) =
         (v2_pool.as_ref(), v2_quote)
     {
         let v2_forward_out = quote_v2_exact_input_rpc(
@@ -3023,7 +3023,7 @@ async fn simulate_cross_venue_arbitrage(
         gas_margin_bps: 2000,
         gas_model: "heuristic: QuoterV2 gas estimate + fixed route overhead + 20% margin; not exact router eth_estimateGas",
         model: "two_leg_v2_v3_and_v3_v3_round_trip_net_estimate",
-        limitations: "Read-only spot quotes use Uniswap V3 QuoterV2 and exact Uniswap V2 Router02 getAmountsOut eth_call results. V2 reserve snapshots are used only to identify and age-check the pair; the V2 quote itself is obtained from the router. Gas is a heuristic: QuoterV2 gas estimates plus fixed route overhead (150,000 gas for V2/V3; 100,000 for V3/V3), priced using eth_gasPrice with a 20% margin. This is NOT an eth_estimateGas result from executable router calldata; actual transaction gas may differ materially. V2 reserve age is reported; V3 quotes are fetched at evaluation time. Excludes block-ordering changes, token taxes, MEV competition, and execution risk. No transaction is signed or sent.",
+        limitations: "Read-only spot quotes use Uniswap V3 QuoterV2 and exact Uniswap V2 Router02 getAmountsOut eth_call results. V2 reserve snapshots are used only to identify and age-check the pair; the V2 quote itself is obtained from the router. The legacy v2_fee_bps_assumption response field is retained for compatibility and does not affect this exact router quote. Gas is a heuristic: QuoterV2 gas estimates plus fixed route overhead (150,000 gas for V2/V3; 100,000 for V3/V3), priced using eth_gasPrice with a 20% margin. This is NOT an eth_estimateGas result from executable router calldata; actual transaction gas may differ materially. V2 reserve age is reported; V3 quotes are fetched at evaluation time. Excludes block-ordering changes, token taxes, MEV competition, and execution risk. No transaction is signed or sent.",
     }))
 }
 
