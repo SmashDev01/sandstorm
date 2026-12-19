@@ -1686,11 +1686,18 @@ async fn executor_dry_run_diagnostics() -> Json<serde_json::Value> {
                 error = %message,
                 "Executor dry-run diagnostics failed"
             );
+            let gross_loss = message.starts_with("GROSS_LOSS:");
             Json(serde_json::json!({
                 "ok": false,
                 "status": status.as_u16(),
                 "simulation_only": true,
                 "broadcast": false,
+                "reason": if gross_loss { "gross_loss" } else { "simulation_error" },
+                "blocked_reason": if gross_loss {
+                    message.trim_start_matches("GROSS_LOSS:").trim()
+                } else {
+                    message.as_str()
+                },
                 "error": message
             }))
         }
@@ -1993,6 +2000,64 @@ async fn executor_dry_run(
             ),
         ));
     }
+    // Preflight the exact fixed route with live router quotes before asking the
+    // executor to run. This prevents a known losing route from reaching the
+    // contract's intentional no-loss revert and reports the economic reason.
+    let v2_quote_data = encode_v2_get_amounts_out(amount_in, WETH, USDC).ok_or((
+        StatusCode::BAD_REQUEST,
+        "Could not encode V2 preflight quote".to_owned(),
+    ))?;
+    let v2_quote_raw = rpc(
+        &mut socket,
+        9810,
+        "eth_call",
+        serde_json::json!([{"to":V2_ROUTER,"data":v2_quote_data}, "latest"]),
+    ).await?;
+    let intermediate_out = decode_v2_get_amounts_out(
+        v2_quote_raw.as_str().unwrap_or(""),
+    ).ok_or((
+        StatusCode::BAD_GATEWAY,
+        "V2 preflight quote returned malformed getAmountsOut data".to_owned(),
+    ))?;
+
+    let v3_quote_data = encode_quote_exact_input(
+        &[USDC.to_owned(), WETH.to_owned()],
+        &[500],
+        &intermediate_out.to_string(),
+    ).ok_or((
+        StatusCode::BAD_REQUEST,
+        "Could not encode V3 preflight quote".to_owned(),
+    ))?;
+    let v3_quote_raw = rpc(
+        &mut socket,
+        9811,
+        "eth_call",
+        serde_json::json!([{"to":UNISWAP_V3_QUOTER_V2,"data":v3_quote_data}, "latest"]),
+    ).await?;
+    let (final_out_raw, _) = decode_quote_exact_input(
+        v3_quote_raw.as_str().unwrap_or(""),
+    ).ok_or((
+        StatusCode::BAD_GATEWAY,
+        "V3 preflight quote returned malformed QuoterV2 data".to_owned(),
+    ))?;
+    let final_out = final_out_raw.parse::<u128>().map_err(|_| (
+        StatusCode::BAD_GATEWAY,
+        "V3 preflight quote amount exceeds supported u128 range".to_owned(),
+    ))?;
+    let required_out = amount_in.checked_add(min_profit).ok_or((
+        StatusCode::BAD_REQUEST,
+        "amount_in plus min_profit overflows uint128".to_owned(),
+    ))?;
+    if final_out <= required_out {
+        let gross_delta = amount_in.saturating_sub(final_out);
+        return Err((
+            StatusCode::UNPROCESSABLE_ENTITY,
+            format!(
+                "GROSS_LOSS: route blocked before executor eth_call; amount_in={amount_in} wei, v2_intermediate_out={intermediate_out} USDC units, v3_final_out={final_out} wei, gross_loss={gross_delta} wei, required_min_profit={min_profit} wei. No execution attempted."
+            ),
+        ));
+    }
+
     let tx = serde_json::json!({"from":OWNER,"to":EXECUTOR,"data":data,"value":"0x0"});
     let call = rpc(
         &mut socket,
