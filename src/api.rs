@@ -1737,10 +1737,14 @@ async fn executor_dry_run(
             {"to":EXECUTOR,"data":selector}, "latest"
         ])).await?;
         let raw = result.as_str().unwrap_or("");
-        if raw.len() < 66 || !raw[raw.len()-40..].eq_ignore_ascii_case(&expected[2..]) {
-            return Err((StatusCode::PRECONDITION_FAILED, format!("Executor {label} check failed; refusing dry-run")));
+        if raw.len() < 66 {
+            return Err((StatusCode::PRECONDITION_FAILED, format!("Executor {label} check returned malformed data; refusing dry-run")));
         }
-        if label != "owner" && !raw.ends_with("0000000000000000000000000000000000000001") {
+        if label == "owner" {
+            if !raw[raw.len()-40..].eq_ignore_ascii_case(&expected[2..]) {
+                return Err((StatusCode::PRECONDITION_FAILED, "Executor owner does not match the configured owner; refusing dry-run".to_owned()));
+            }
+        } else if !raw.ends_with("0000000000000000000000000000000000000001") {
             return Err((StatusCode::PRECONDITION_FAILED, format!("Executor {label} is not enabled; refusing dry-run")));
         }
     }
