@@ -228,6 +228,10 @@ pub fn app(state: AppState) -> Router {
         .route("/api/executor/calldata", post(executor_calldata))
         .route("/api/gas/estimate", post(estimate_transaction_gas))
         .route("/api/executor/dry-run", post(executor_dry_run))
+        .route(
+            "/api/diagnostics/executor-dry-run",
+            get(executor_dry_run_diagnostics),
+        )
         .fallback_service(
             ServeDir::new("dashboard")
                 .append_index_html_on_directories(true)
@@ -1650,6 +1654,19 @@ struct ExecutorDryRunResponse {
     simulation_only: bool,
     broadcast: bool,
     note: &'static str,
+}
+
+async fn executor_dry_run_diagnostics(
+) -> Result<Json<ExecutorDryRunResponse>, (StatusCode, String)> {
+    // Reuse the exact read-only simulation with the documented conservative defaults.
+    // This GET endpoint never signs or broadcasts a transaction.
+    executor_dry_run(Json(ExecutorDryRunRequest {
+        amount_in: dry_run_amount_in(),
+        min_intermediate_out: dry_run_min_intermediate(),
+        min_final_out: dry_run_min_final(),
+        min_profit: dry_run_min_profit(),
+    }))
+    .await
 }
 
 async fn executor_dry_run(
