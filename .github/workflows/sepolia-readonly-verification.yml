@@ -51,7 +51,7 @@ jobs:
           RPC_URL: https://ethereum-sepolia-rpc.publicnode.com
           EXECUTOR: "0x7d59AEC53fF3e5B90712d0E24E85a56256BdCafA"
           EXPECTED_OWNER: "0xd809ee732545992AcFBcfE1EC9bE371caD1d98E"
-          V3_ROUTER: "0x3bFA4769FB09eefC5a80d6E87c3B9C650f7Ae48"
+          V3_ROUTER: "0x3bfa4769fb09eefc5a80d6e87c3b9c650f7ae48"
         run: |
           set -euo pipefail
           cast code "$EXECUTOR" --rpc-url "$RPC_URL" > /tmp/deployed.hex
@@ -59,7 +59,7 @@ jobs:
           tr -d '\r\n' < /tmp/deployed.hex | tr '[:upper:]' '[:lower:]' > /tmp/deployed.norm
           python3 - <<'PY'
           from pathlib import Path
-          import re, sys
+          import sys
           a=Path('/tmp/compiled.norm').read_text().strip()
           b=Path('/tmp/deployed.norm').read_text().strip()
           marker='a2646970667358221220'
@@ -73,24 +73,17 @@ jobs:
               i=next((i for i in range(n) if a[i]!=b[i]),n)
               print(f'Runtime differs outside metadata hash; first mismatch at hex char {i}')
               sys.exit(1)
-          print('Runtime executable bytes and metadata structure match; only IPFS metadata hash differs.')
+          print('Runtime executable bytes match; only the IPFS metadata fingerprint differs.')
           PY
           owner=$(cast call "$EXECUTOR" "owner()(address)" --rpc-url "$RPC_URL" | tr '[:upper:]' '[:lower:]')
           expected=$(printf '%s' "$EXPECTED_OWNER" | tr '[:upper:]' '[:lower:]')
           echo "Owner read-back: $owner"
           test "$owner" = "$expected"
-          approved=$(cast call "$EXECUTOR" "approvedV3Router(address)(bool)" "$V3_ROUTER" --rpc-url "$RPC_URL" | tr '[:upper:]' '[:lower:]')
-          echo "Candidate V3 router approved: $approved"
-          test "$approved" = "false"
-          echo "Read-only verification passed; no transactions were sent."
-          owner=$(cast call "$EXECUTOR" "owner()(address)" --rpc-url "$RPC_URL" 2>&1) || { echo "owner read failed: $owner"; exit 1; }
-          owner=$(printf '%s' "$owner" | tr '[:upper:]' '[:lower:]')
-          expected=$(printf '%s' "$EXPECTED_OWNER" | tr '[:upper:]' '[:lower:]')
-          echo "Owner read-back: $owner"
-          test "$owner" = "$expected"
-          approved=$(cast call "$EXECUTOR" "approvedV3Router(address)(bool)" "$V3_ROUTER" --rpc-url "$RPC_URL" 2>&1) || { echo "router read failed: $approved"; exit 1; }
+          if ! approved=$(cast call "$EXECUTOR" "approvedV3Router(address)(bool)" "$V3_ROUTER" --rpc-url "$RPC_URL" 2>&1); then
+            echo "Router approval read failed: $approved"
+            exit 1
+          fi
           approved=$(printf '%s' "$approved" | tr '[:upper:]' '[:lower:]')
           echo "Candidate V3 router approved: $approved"
           test "$approved" = "false"
-          echo "Read-only verification passed; no transactions were sent."
           echo "Read-only verification passed; no transactions were sent."
