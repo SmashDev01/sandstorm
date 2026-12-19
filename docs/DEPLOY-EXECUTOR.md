@@ -53,6 +53,10 @@ This endpoint checks Ethereum mainnet only (chain ID 1). A testnet deployment wi
 
 Bytecode presence is only the first check. Before any call, verify the explorer source and constructor owner, confirm the router addresses independently, configure the V2/V3 router allowlists from the owner wallet, and confirm token balances and allowances. The current executor supports ordinary ERC-20 tokens; fee-on-transfer and rebasing token behavior is not supported by this design.
 
+## Sepolia V3 router configuration
+
+The official Uniswap V3 SwapRouter02 deployment on Ethereum Sepolia is `0x3bFA4769FB09eefC5a80d6E87c3B9C650f7Ae48E` (verify against the live Uniswap deployments page before use). The executor constructor only sets the owner; it does not silently approve any router. After deployment, the owner may call `setV3Router(0x3bFA4769FB09eefC5a80d6E87c3B9C650f7Ae48E, true)` as a separate transaction. Do not add any router until its chain, bytecode, ABI, and intended role have been verified. Router allowlisting is not the same as token approval or funding; do not fund the executor for deployment verification.
+
 ## Mainnet deployment gate
 
 Do not deploy to Ethereum mainnet merely to obtain an address. First complete an independent contract review/audit, validate the exact router addresses and token behavior, rehearse deployment and router approvals on a fork/testnet, and decide the maximum capital at risk. Never paste a wallet seed phrase or private key into ChatGPT, GitHub, Railway variables, or chat. Keep signing keys in a wallet or secure local signer under your control.
