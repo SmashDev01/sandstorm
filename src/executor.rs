@@ -249,12 +249,24 @@ mod tests {
     fn allows_same_router_for_v3_then_v3() {
         let data = encode_executor_calldata(
             ExecutorRoute::V3ThenV3,
-            B, B, C, D, 100, 500, 100, 110, 105, 5, 999,
-        ).unwrap();
+            B,
+            B,
+            C,
+            D,
+            100,
+            500,
+            100,
+            110,
+            105,
+            5,
+            999,
+        )
+        .unwrap();
         assert_eq!(data.len(), 2 + 4 * 2 + 11 * 64);
         assert_eq!(&data[10..74], format!("{:0>64}", &B[2..]).as_str());
         assert_eq!(&data[74..138], format!("{:0>64}", &B[2..]).as_str());
     }
+
     #[test]
     fn encodes_v3_then_v3_with_two_router_addresses_and_fee_tiers() {
         let data = encode_executor_calldata(
