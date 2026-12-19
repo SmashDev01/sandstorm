@@ -1769,6 +1769,11 @@ async fn executor_dry_run(
                         continue;
                     }
                     if let Some(error) = value.get("error") {
+                        tracing::warn!(
+                            rpc_method = method,
+                            rpc_error = %error,
+                            "Executor dry-run RPC request rejected"
+                        );
                         return Err((
                             StatusCode::UNPROCESSABLE_ENTITY,
                             format!("{method} RPC error: {error}"),
