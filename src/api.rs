@@ -4448,7 +4448,7 @@ mod tests {
                 token1_decimals: Some(18),
                 reserve0: "1000".to_owned(),
                 reserve1: "2000".to_owned(),
-                reserve_timestamp: now,
+                reserve_timestamp: now as u32,
                 observed_at_unix_secs: now,
             });
         }
