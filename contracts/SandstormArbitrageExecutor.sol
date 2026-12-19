@@ -143,6 +143,61 @@ contract SandstormArbitrageExecutor {
         );
     }
 
+
+    /// @notice Execute a V3-to-V3 round trip using independently approved routers and fee tiers.
+    function executeV3ThenV3(
+        address firstV3Router,
+        address secondV3Router,
+        address tokenIn,
+        address intermediateToken,
+        uint24 firstV3Fee,
+        uint24 secondV3Fee,
+        uint256 amountIn,
+        uint256 minIntermediateOut,
+        uint256 minFinalOut,
+        uint256 minProfit,
+        uint256 deadline
+    ) external onlyOwner nonReentrant returns (uint256 finalOut, uint256 profit) {
+        if (!approvedV3Router[firstV3Router] || !approvedV3Router[secondV3Router]) {
+            revert RouterNotApproved();
+        }
+        if (tokenIn == address(0) || intermediateToken == address(0) ||
+            tokenIn == intermediateToken) revert InvalidAddress();
+        if (amountIn == 0) revert InvalidAmount();
+        if (deadline < block.timestamp) revert Expired();
+
+        uint256 startingBalance = IERC20Minimal(tokenIn).balanceOf(address(this));
+        if (startingBalance < amountIn) revert InvalidAmount();
+
+        _approve(tokenIn, firstV3Router, amountIn);
+        uint256 intermediateOut = IV3RouterMinimal(firstV3Router).exactInputSingle(
+            IV3RouterMinimal.ExactInputSingleParams({
+                tokenIn: tokenIn, tokenOut: intermediateToken, fee: firstV3Fee,
+                recipient: address(this), amountIn: amountIn,
+                amountOutMinimum: minIntermediateOut, sqrtPriceLimitX96: 0
+            })
+        );
+        _safeApprove(tokenIn, firstV3Router, 0);
+        if (intermediateOut == 0 || intermediateOut < minIntermediateOut) revert SwapFailed();
+
+        _approve(intermediateToken, secondV3Router, intermediateOut);
+        finalOut = IV3RouterMinimal(secondV3Router).exactInputSingle(
+            IV3RouterMinimal.ExactInputSingleParams({
+                tokenIn: intermediateToken, tokenOut: tokenIn, fee: secondV3Fee,
+                recipient: address(this), amountIn: intermediateOut,
+                amountOutMinimum: minFinalOut, sqrtPriceLimitX96: 0
+            })
+        );
+        _safeApprove(intermediateToken, secondV3Router, 0);
+
+        if (finalOut < minFinalOut) revert SwapFailed();
+        uint256 endingBalance = IERC20Minimal(tokenIn).balanceOf(address(this));
+        if (endingBalance < startingBalance) revert SwapFailed();
+        profit = endingBalance - startingBalance;
+        if (profit < minProfit) revert InsufficientProfit(profit, minProfit);
+        emit ArbitrageExecuted(tokenIn, intermediateToken, amountIn, finalOut, profit, true);
+    }
+
     function _execute(
         address v2Router,
         address v3Router,
