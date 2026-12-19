@@ -1,0 +1,54 @@
+name: Sepolia executor read-only verification
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "contracts/SandstormArbitrageExecutor.sol"
+      - "foundry.toml"
+      - ".github/workflows/sepolia-readonly-verification.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ef817223f18df0c72a8b375fc5b455941ada2eb3
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: stable
+      - name: Compile pinned executor source
+        run: forge build --force
+      - name: Compare deployed runtime and read contract settings
+        shell: bash
+        env:
+          RPC_URL: https://ethereum-sepolia-rpc.publicnode.com
+          EXECUTOR: "0x7d59AEC53fF3e5B90712d0E24E85a56256BdCafA"
+          EXPECTED_OWNER: "0xd809ee732545992AcFBcfE1EC9bE371caD1d98E"
+          V3_ROUTER: "0x3bFA4769FB09eefC5a80d6E87c3B9C650f7Ae48"
+        run: |
+          set -euo pipefail
+          node -e "const a=require('./out/SandstormArbitrageExecutor.sol/SandstormArbitrageExecutor.json'); process.stdout.write('0x'+a.deployedBytecode.object.replace(/^0x/i,''))" > /tmp/compiled.hex
+          cast code "$EXECUTOR" --rpc-url "$RPC_URL" > /tmp/deployed.hex
+          tr -d '\r\n' < /tmp/compiled.hex | tr '[:upper:]' '[:lower:]' > /tmp/compiled.norm
+          tr -d '\r\n' < /tmp/deployed.hex | tr '[:upper:]' '[:lower:]' > /tmp/deployed.norm
+          if ! cmp -s /tmp/compiled.norm /tmp/deployed.norm; then
+            echo "Runtime bytecode mismatch"
+            echo "compiled bytes: $(( ($(wc -c < /tmp/compiled.norm) - 2) / 2 ))"
+            echo "deployed bytes: $(( ($(wc -c < /tmp/deployed.norm) - 2) / 2 ))"
+            exit 1
+          fi
+          owner=$(cast call "$EXECUTOR" "owner()(address)" --rpc-url "$RPC_URL" | tr '[:upper:]' '[:lower:]')
+          expected=$(printf '%s' "$EXPECTED_OWNER" | tr '[:upper:]' '[:lower:]')
+          test "$owner" = "$expected"
+          approved=$(cast call "$EXECUTOR" "approvedV3Router(address)(bool)" "$V3_ROUTER" --rpc-url "$RPC_URL" | tr '[:upper:]' '[:lower:]')
+          echo "Runtime bytecode exact match: yes"
+          echo "Owner: $owner"
+          echo "Candidate V3 router approved: $approved"
+          test "$approved" = "false"
+          echo "Read-only verification passed; no transactions were sent."
