@@ -3463,9 +3463,15 @@ async fn multi_market_arbitrage_diagnostics(
         let key = {
             let a = token_in.to_ascii_lowercase();
             let b = token_out.to_ascii_lowercase();
-            if a <= b { (a, b) } else { (b, a) }
+            if a <= b {
+                (a, b)
+            } else {
+                (b, a)
+            }
         };
-        markets.entry(key).or_insert((token_in.to_owned(), token_out.to_owned(), decimals_in));
+        markets
+            .entry(key)
+            .or_insert((token_in.to_owned(), token_out.to_owned(), decimals_in));
     }
 
     // Also discover V3-only markets. The previous evaluator seeded its market
@@ -3484,8 +3490,10 @@ async fn multi_market_arbitrage_diagnostics(
         }
         let token0 = pool.token0.trim();
         let token1 = pool.token1.trim();
-        if token0.len() != 42 || token1.len() != 42
-            || !token0.starts_with("0x") || !token1.starts_with("0x")
+        if token0.len() != 42
+            || token1.len() != 42
+            || !token0.starts_with("0x")
+            || !token1.starts_with("0x")
             || token0.eq_ignore_ascii_case(token1)
         {
             continue;
@@ -3493,23 +3501,26 @@ async fn multi_market_arbitrage_diagnostics(
         let a = token0.to_ascii_lowercase();
         let b = token1.to_ascii_lowercase();
         let key = if a <= b { (a, b) } else { (b, a) };
-        let entry = v3_pairs.entry(key).or_insert_with(|| (
-            if token0.to_ascii_lowercase() <= token1.to_ascii_lowercase() {
-                token0.to_owned()
-            } else {
-                token1.to_owned()
-            },
-            if token0.to_ascii_lowercase() <= token1.to_ascii_lowercase() {
-                token1.to_owned()
-            } else {
-                token0.to_owned()
-            },
-            std::collections::BTreeSet::new(),
-        ));
+        let entry = v3_pairs.entry(key).or_insert_with(|| {
+            (
+                if token0.to_ascii_lowercase() <= token1.to_ascii_lowercase() {
+                    token0.to_owned()
+                } else {
+                    token1.to_owned()
+                },
+                if token0.to_ascii_lowercase() <= token1.to_ascii_lowercase() {
+                    token1.to_owned()
+                } else {
+                    token0.to_owned()
+                },
+                std::collections::BTreeSet::new(),
+            )
+        });
         entry.2.insert(pool.pool_address.to_ascii_lowercase());
     }
 
-    let v3_only_candidates = v3_pairs.into_iter()
+    let v3_only_candidates = v3_pairs
+        .into_iter()
         .filter(|(key, (_, _, pool_addresses))| {
             pool_addresses.len() >= 2 && !markets.contains_key(key)
         })
@@ -3523,11 +3534,23 @@ async fn multi_market_arbitrage_diagnostics(
             if let Ok((mut socket, _)) = connect_async(&endpoint).await {
                 for (index, (key, (token_a, token_b, _))) in v3_only_candidates.iter().enumerate() {
                     let decimals_a = rpc_eth_call(
-                        &mut socket, 15000 + index as u64 * 2, token_a, &encode_decimals()
-                    ).await.ok().and_then(|raw| decode_decimals(&raw));
+                        &mut socket,
+                        15000 + index as u64 * 2,
+                        token_a,
+                        &encode_decimals(),
+                    )
+                    .await
+                    .ok()
+                    .and_then(|raw| decode_decimals(&raw));
                     let decimals_b = rpc_eth_call(
-                        &mut socket, 15001 + index as u64 * 2, token_b, &encode_decimals()
-                    ).await.ok().and_then(|raw| decode_decimals(&raw));
+                        &mut socket,
+                        15001 + index as u64 * 2,
+                        token_b,
+                        &encode_decimals(),
+                    )
+                    .await
+                    .ok()
+                    .and_then(|raw| decode_decimals(&raw));
                     let (Some(decimals_a), Some(decimals_b)) = (decimals_a, decimals_b) else {
                         skipped.push(serde_json::json!({
                             "token_in": token_a, "token_out": token_b,
@@ -3542,7 +3565,11 @@ async fn multi_market_arbitrage_diagnostics(
                         }));
                         continue;
                     }
-                    markets.entry(key.clone()).or_insert((token_a.clone(), token_b.clone(), decimals_a));
+                    markets.entry(key.clone()).or_insert((
+                        token_a.clone(),
+                        token_b.clone(),
+                        decimals_a,
+                    ));
                 }
             } else {
                 for (_, (token_a, token_b, _)) in &v3_only_candidates {
@@ -3562,7 +3589,6 @@ async fn multi_market_arbitrage_diagnostics(
             }
         }
     }
-
 
     let mut evaluated = Vec::new();
     for ((a, b), (token_in, token_out, decimals)) in markets.into_iter().take(MAX_MARKETS) {
