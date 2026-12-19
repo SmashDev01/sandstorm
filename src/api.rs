@@ -1988,8 +1988,7 @@ async fn executor_dry_run(
         )
         .await
         {
-            if let Some(v2_intermediate) = decode_v2_get_amounts_out(raw.as_str().unwrap_or(""))
-            {
+            if let Some(v2_intermediate) = decode_v2_get_amounts_out(raw.as_str().unwrap_or("")) {
                 for (index, fee) in fee_tiers.iter().copied().enumerate() {
                     let Some(quote_data) = encode_quote_exact_input(
                         &[USDC.to_owned(), WETH.to_owned()],
