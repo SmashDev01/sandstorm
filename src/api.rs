@@ -3143,16 +3143,42 @@ fn proactive_market_pairs(snapshot: &DashboardSnapshot) -> Vec<(String, String)>
         .unwrap_or_default()
         .as_secs();
 
-    // Seed the bounded scan from recent pools already observed on either venue.
-    // This lets the scanner discover the missing counterpart venue even when no
-    // recent pending-swap candidate has mentioned that token pair.
-    for pool in snapshot.pools.iter().rev() {
-        if now.saturating_sub(pool.observed_at_unix_secs) > MAX_POOL_RESERVE_AGE_SECS {
+    // Prioritize pairs from recent decoded public swaps. These are the strongest
+    // current demand signals; stale candidate paths must not consume the bounded
+    // RPC budget, and cached pools are fallback seeds rather than first priority.
+    let now_ms = (now as u128).saturating_mul(1000);
+    for candidate in &snapshot.opportunity_candidates {
+        if now_ms.saturating_sub(candidate.detected_at_unix_ms) > 300_000 {
             continue;
         }
-        insert_pair(&mut pairs, &pool.token_in, &pool.token_out);
+        let Some(decoded) = candidate.decoded_swap.as_ref() else {
+            continue;
+        };
+        for hop in decoded.token_path.windows(2) {
+            if hop.len() != 2 {
+                continue;
+            }
+            insert_pair(&mut pairs, &hop[0], &hop[1]);
+            if pairs.len() >= PROACTIVE_MARKET_PAIR_LIMIT {
+                break;
+            }
+        }
         if pairs.len() >= PROACTIVE_MARKET_PAIR_LIMIT {
             break;
+        }
+    }
+
+    // Fill remaining slots from fresh pools so the scanner can still discover
+    // counterpart venues when no recent swap has mentioned a pair.
+    if pairs.len() < PROACTIVE_MARKET_PAIR_LIMIT {
+        for pool in snapshot.pools.iter().rev() {
+            if now.saturating_sub(pool.observed_at_unix_secs) > MAX_POOL_RESERVE_AGE_SECS {
+                continue;
+            }
+            insert_pair(&mut pairs, &pool.token_in, &pool.token_out);
+            if pairs.len() >= PROACTIVE_MARKET_PAIR_LIMIT {
+                break;
+            }
         }
     }
     if pairs.len() < PROACTIVE_MARKET_PAIR_LIMIT {
@@ -3161,28 +3187,6 @@ fn proactive_market_pairs(snapshot: &DashboardSnapshot) -> Vec<(String, String)>
                 continue;
             }
             insert_pair(&mut pairs, &pool.token0, &pool.token1);
-            if pairs.len() >= PROACTIVE_MARKET_PAIR_LIMIT {
-                break;
-            }
-        }
-    }
-
-    // Candidates are already bounded by record_opportunity; iterate newest first
-    // and stop once the per-cycle pair budget is reached.
-    if pairs.len() < PROACTIVE_MARKET_PAIR_LIMIT {
-        for candidate in &snapshot.opportunity_candidates {
-            let Some(decoded) = candidate.decoded_swap.as_ref() else {
-                continue;
-            };
-            for hop in decoded.token_path.windows(2) {
-                if hop.len() != 2 {
-                    continue;
-                }
-                insert_pair(&mut pairs, &hop[0], &hop[1]);
-                if pairs.len() >= PROACTIVE_MARKET_PAIR_LIMIT {
-                    break;
-                }
-            }
             if pairs.len() >= PROACTIVE_MARKET_PAIR_LIMIT {
                 break;
             }
@@ -3385,7 +3389,7 @@ async fn multi_market_arbitrage_diagnostics(
         "max_markets_per_request": MAX_MARKETS,
         "markets": evaluated,
         "skipped_markets": skipped,
-        "limitations": "Input sizes are 0.001, 0.01 and 0.1 whole units of token_in, derived from verified V2 token decimals. Markets without verified decimals, fresh reserves, or at least two fresh V3 pools are skipped. Quote gas is not executor gas; profitability after gas remains unknown until the read-only executor eth_estimateGas dry-run is performed. No transaction is signed or sent."
+        "limitations": "Input sizes are 0.001, 0.01 and 0.1 whole units of token_in, derived from verified V2 token decimals. Markets without verified decimals, fresh reserves, or at least one fresh V3 pool are skipped. Quote gas is not executor gas; profitability after gas remains unknown until the read-only executor eth_estimateGas dry-run is performed. No transaction is signed or sent."
     })))
 }
 
@@ -4420,6 +4424,63 @@ mod tests {
                 || (a.eq_ignore_ascii_case(token_d) && b.eq_ignore_ascii_case(token_c))
         }));
         assert!(pairs.len() <= PROACTIVE_MARKET_PAIR_LIMIT);
+    }
+
+    #[test]
+    fn proactive_market_pairs_prioritizes_recent_swap_paths_over_cached_pools() {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
+        let mut pools = Vec::new();
+        for index in 0..12u8 {
+            let token_a = format!("0x{:040x}", 0x100u16 + index as u16 * 2);
+            let token_b = format!("0x{:040x}", 0x101u16 + index as u16 * 2);
+            pools.push(PoolSnapshot {
+                transaction_hash: "test".to_owned(),
+                venue: "Uniswap V2".to_owned(),
+                factory_address: "0x0000000000000000000000000000000000000010".to_owned(),
+                token_in: token_a.clone(),
+                token_out: token_b.clone(),
+                pair_address: format!("0x{:040x}", 0x200u16 + index as u16),
+                token0: token_a,
+                token0_decimals: Some(18),
+                token1_decimals: Some(18),
+                reserve0: "1000".to_owned(),
+                reserve1: "2000".to_owned(),
+                reserve_timestamp: now,
+                observed_at_unix_secs: now,
+            });
+        }
+        let hot_a = "0x0000000000000000000000000000000000000a01";
+        let hot_b = "0x0000000000000000000000000000000000000a02";
+        let snapshot = DashboardSnapshot {
+            pools,
+            opportunity_candidates: vec![OpportunityCandidate {
+                hash: "0xhot".to_owned(),
+                classification: "swap_activity".to_owned(),
+                protocol_hint: "v2-compatible-router".to_owned(),
+                selector: "0x38ed1739".to_owned(),
+                detected_at_unix_ms: (now as u128).saturating_mul(1000),
+                decoded_swap: Some(crate::opportunity::DecodedSwap {
+                    method: "swapExactTokensForTokens".to_owned(),
+                    amount_specified: "1".to_owned(),
+                    amount_limit: None,
+                    amount_semantics: "exact_input".to_owned(),
+                    transaction_value: None,
+                    token_path: vec![hot_a.to_owned(), hot_b.to_owned()],
+                    fee_tiers: Vec::new(),
+                }),
+            }],
+            ..DashboardSnapshot::default()
+        };
+
+        let pairs = proactive_market_pairs(&snapshot);
+        assert!(pairs.iter().any(|(a, b)| {
+            (a.eq_ignore_ascii_case(hot_a) && b.eq_ignore_ascii_case(hot_b))
+                || (a.eq_ignore_ascii_case(hot_b) && b.eq_ignore_ascii_case(hot_a))
+        }));
+        assert_eq!(pairs.len(), PROACTIVE_MARKET_PAIR_LIMIT);
     }
 
     #[tokio::test]
