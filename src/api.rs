@@ -214,6 +214,7 @@ pub fn app(state: AppState) -> Router {
         .route("/api/quote/v3", post(quote_v3))
         .route("/api/diagnostics/v3-quote", get(v3_quote_diagnostics))
         .route("/api/diagnostics/arbitrage", get(arbitrage_diagnostics))
+        .route("/api/diagnostics/markets", get(multi_market_arbitrage_diagnostics))
         .route("/api/compare/v3", post(compare_v3))
         .route("/api/compare", post(compare_cross_protocol))
         .route(
@@ -3203,6 +3204,115 @@ async fn proactive_market_scan_loop(endpoint: String, state: AppState) {
 
         tokio::time::sleep(std::time::Duration::from_secs(60)).await;
     }
+}
+
+/// Read-only multi-market evaluator. It only sizes markets with verified V2 token decimals,
+/// fresh reserves, and at least two fresh V3 pools. All sizes are raw units derived from decimals.
+async fn multi_market_arbitrage_diagnostics(
+    State(state): State<AppState>,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    const MAX_MARKETS: usize = 8;
+    const MAX_POOL_AGE_SECS: u64 = MAX_POOL_RESERVE_AGE_SECS;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+
+    let snapshot = state.dashboard.read().await;
+    let mut markets = std::collections::BTreeMap::<(String, String), (String, String, u8)>::new();
+    let mut skipped = Vec::<serde_json::Value>::new();
+    for pool in &snapshot.pools {
+        if now.saturating_sub(pool.observed_at_unix_secs) > MAX_POOL_AGE_SECS {
+            continue;
+        }
+        let (Some(d0), Some(d1)) = (pool.token0_decimals, pool.token1_decimals) else {
+            skipped.push(serde_json::json!({
+                "token0": pool.token0, "token1": pool.token1,
+                "reason": "verified token decimals unavailable from V2 metadata"
+            }));
+            continue;
+        };
+        if d0 > 18 || d1 > 18 {
+            skipped.push(serde_json::json!({
+                "token0": pool.token0, "token1": pool.token1,
+                "reason": "token decimals exceed supported safe sizing range (0..=18)"
+            }));
+            continue;
+        }
+        let key = (pool.token0.to_ascii_lowercase(), pool.token1.to_ascii_lowercase());
+        markets.entry(key).or_insert((pool.token0.clone(), pool.token1.clone(), d0));
+    }
+    let v3_pairs: std::collections::BTreeSet<(String, String)> = snapshot.v3_pools.iter()
+        .filter(|p| now.saturating_sub(p.observed_at_unix_secs) <= MAX_POOL_AGE_SECS
+            && p.liquidity.parse::<u128>().is_ok_and(|v| v > 0))
+        .map(|p| {
+            let a = p.token0.to_ascii_lowercase();
+            let b = p.token1.to_ascii_lowercase();
+            if a <= b { (a,b) } else { (b,a) }
+        }).collect();
+    drop(snapshot);
+
+    let mut evaluated = Vec::new();
+    for ((a,b), (token_in, token_out, decimals)) in markets.into_iter().take(MAX_MARKETS) {
+        let key = if a <= b { (a.clone(),b.clone()) } else { (b.clone(),a.clone()) };
+        let v3_count = {
+            let snap = state.dashboard.read().await;
+            snap.v3_pools.iter().filter(|p| {
+                let x = p.token0.to_ascii_lowercase();
+                let y = p.token1.to_ascii_lowercase();
+                let pair = if x <= y {(x,y)} else {(y,x)};
+                pair == key && now.saturating_sub(p.observed_at_unix_secs) <= MAX_POOL_AGE_SECS
+                    && p.liquidity.parse::<u128>().is_ok_and(|v| v > 0)
+            }).map(|p| p.pool_address.to_ascii_lowercase())
+            .collect::<std::collections::BTreeSet<_>>().len()
+        };
+        if v3_count < 2 {
+            skipped.push(serde_json::json!({
+                "token_in": token_in, "token_out": token_out,
+                "reason": "fewer than two fresh non-zero-liquidity V3 pools; no cross-venue round trip"
+            }));
+            continue;
+        }
+        let unit = 10u128.checked_pow(decimals as u32).ok_or((
+            StatusCode::BAD_REQUEST, "token unit overflow during sizing".to_owned()
+        ))?;
+        let mut sizes = Vec::new();
+        for divisor in [1000u128, 100u128, 10u128] {
+            let Some(amount) = unit.checked_div(divisor) else { continue; };
+            if amount == 0 { continue; }
+            let req = CrossProtocolCompareRequest {
+                token_in: token_in.clone(),
+                token_out: token_out.clone(),
+                amount_in: amount.to_string(),
+                v2_fee_bps: 30,
+            };
+            match simulate_cross_venue_arbitrage(State(state.clone()), Json(req)).await {
+                Ok(Json(result)) => sizes.push(serde_json::to_value(result).unwrap_or(serde_json::Value::Null)),
+                Err((status, reason)) => sizes.push(serde_json::json!({
+                    "amount_in": amount.to_string(),
+                    "status": status.as_u16(),
+                    "error": reason
+                })),
+            }
+        }
+        evaluated.push(serde_json::json!({
+            "token_in": token_in,
+            "token_out": token_out,
+            "verified_token_in_decimals": decimals,
+            "fresh_v3_pool_count": v3_count,
+            "size_ladder": ["0.001", "0.01", "0.1"],
+            "evaluations": sizes
+        }));
+    }
+    Ok(Json(serde_json::json!({
+        "network": "Sepolia",
+        "read_only": true,
+        "evaluated_market_count": evaluated.len(),
+        "max_markets_per_request": MAX_MARKETS,
+        "markets": evaluated,
+        "skipped_markets": skipped,
+        "limitations": "Input sizes are 0.001, 0.01 and 0.1 whole units of token_in, derived from verified V2 token decimals. Markets without verified decimals, fresh reserves, or at least two fresh V3 pools are skipped. Quote gas is not executor gas; profitability after gas remains unknown until the read-only executor eth_estimateGas dry-run is performed. No transaction is signed or sent."
+    })))
 }
 
 /// Read-only Sepolia cross-venue WETH/USDC cycle simulation for diagnostics.
