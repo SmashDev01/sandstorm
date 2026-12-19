@@ -1815,15 +1815,26 @@ async fn executor_dry_run(
         (9803_u64, "0x88c6e485", V2_ROUTER, "V2 router approval"),
         (9804_u64, "0xf9890cf6", V3_ROUTER, "V3 router approval"),
     ] {
+        // Public mapping getters take the router address as their ABI argument.
+        // owner() is a zero-argument getter; approval mappings are not.
+        let getter_data = if label == "owner" {
+            selector.to_owned()
+        } else {
+            format!("{}{:0>64}", selector, &expected[2..])
+        };
         let result = rpc(
             &mut socket,
             id,
             "eth_call",
             serde_json::json!([
-                {"to":EXECUTOR,"data":selector}, "latest"
+                {"to":EXECUTOR,"data":getter_data}, "latest"
             ]),
         )
-        .await?;
+        .await
+        .map_err(|(status, message)| (
+            status,
+            format!("Executor {label} preflight eth_call failed: {message}"),
+        ))?;
         let raw = result.as_str().unwrap_or("");
         if raw.len() < 66 {
             return Err((
