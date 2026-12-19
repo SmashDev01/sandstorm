@@ -2529,6 +2529,8 @@ struct CrossVenueArbitrageSimulation {
     cycles: Vec<CrossVenueCycle>,
     best_gross_return_index: Option<usize>,
     gas_price_wei: Option<String>,
+    rpc_gas_price_wei: Option<String>,
+    gas_price_floor_applied: Option<bool>,
     gas_margin_bps: u16,
     gas_model: &'static str,
     model: &'static str,
@@ -3461,7 +3463,12 @@ async fn simulate_cross_venue_arbitrage(
         }
     }
 
-    let gas_price = rpc_gas_price(&mut socket, 9000).await.ok();
+    const GAS_PRICE_FLOOR_WEI: u128 = 1_000_000_000;
+    let rpc_gas_price = rpc_gas_price(&mut socket, 9000).await.ok();
+    // Match the executor dry-run guardrail: tiny Sepolia eth_gasPrice values
+    // are not accepted as a profitability basis. Preserve raw RPC price for diagnostics.
+    let gas_price = rpc_gas_price.map(|price| price.max(GAS_PRICE_FLOOR_WEI));
+    let gas_price_floor_applied = rpc_gas_price.map(|price| price < GAS_PRICE_FLOOR_WEI);
     const WETH: &str = "0xfff9976782d46cc05630d1f6ebab18b2324d6b14";
     for (index, cycle) in cycles.iter_mut().enumerate() {
         let Some(gross_profit) = cycle
@@ -3571,10 +3578,12 @@ async fn simulate_cross_venue_arbitrage(
         cycles,
         best_gross_return_index,
         gas_price_wei: gas_price.map(|price| price.to_string()),
+        rpc_gas_price_wei: rpc_gas_price.map(|price| price.to_string()),
+        gas_price_floor_applied,
         gas_margin_bps: 2000,
-        gas_model: "heuristic: QuoterV2 gas estimate + fixed route overhead + 20% margin; not exact router eth_estimateGas",
+        gas_model: "heuristic: QuoterV2 gas estimate + fixed route overhead + 20% margin; effective gas price is max(eth_gasPrice, 1 gwei); not exact router eth_estimateGas",
         model: "two_leg_v2_v3_and_v3_v3_round_trip_net_estimate",
-        limitations: "Read-only spot quotes use Uniswap V3 QuoterV2 and exact Uniswap V2 Router02 getAmountsOut eth_call results. V2 reserve snapshots are used only to identify and age-check the pair; the V2 quote itself is obtained from the router. The legacy v2_fee_bps_assumption response field is retained for compatibility and does not affect this exact router quote. Gas is a heuristic: QuoterV2 gas estimates plus fixed route overhead (150,000 gas for V2/V3; 100,000 for V3/V3), priced using eth_gasPrice with a 20% margin. This is NOT an eth_estimateGas result from executable router calldata; actual transaction gas may differ materially. V2 reserve age is reported; V3 quotes are fetched at evaluation time. Excludes block-ordering changes, token taxes, MEV competition, and execution risk. No transaction is signed or sent.",
+        limitations: "Read-only spot quotes use Uniswap V3 QuoterV2 and exact Uniswap V2 Router02 getAmountsOut eth_call results. V2 reserve snapshots are used only to identify and age-check the pair; the V2 quote itself is obtained from the router. The legacy v2_fee_bps_assumption response field is retained for compatibility and does not affect this exact router quote. Gas is a heuristic: QuoterV2 gas estimates plus fixed route overhead (150,000 gas for V2/V3; 100,000 for V3/V3), priced using max(eth_gasPrice, 1 gwei) with a 20% margin. The 1 gwei floor is a conservative screening guardrail, not a live fee oracle or a claim about Sepolia/mainnet pricing. This is NOT an eth_estimateGas result from executable router calldata; actual transaction gas may differ materially. V2 reserve age is reported; V3 quotes are fetched at evaluation time. Excludes block-ordering changes, token taxes, MEV competition, and execution risk. No transaction is signed or sent.",
     }))
 }
 
