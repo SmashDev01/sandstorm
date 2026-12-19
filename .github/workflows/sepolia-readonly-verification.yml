@@ -57,13 +57,6 @@ jobs:
           cast code "$EXECUTOR" --rpc-url "$RPC_URL" > /tmp/deployed.hex
           tr -d '\r\n' < /tmp/compiled.hex | tr '[:upper:]' '[:lower:]' > /tmp/compiled.norm
           tr -d '\r\n' < /tmp/deployed.hex | tr '[:upper:]' '[:lower:]' > /tmp/deployed.norm
-          owner=$(cast call "$EXECUTOR" "owner()(address)" --rpc-url "$RPC_URL" | tr '[:upper:]' '[:lower:]')
-          expected=$(printf '%s' "$EXPECTED_OWNER" | tr '[:upper:]' '[:lower:]')
-          echo "Owner read-back: $owner"
-          test "$owner" = "$expected"
-          approved=$(cast call "$EXECUTOR" "approvedV3Router(address)(bool)" "$V3_ROUTER" --rpc-url "$RPC_URL" | tr '[:upper:]' '[:lower:]')
-          echo "Candidate V3 router approved: $approved"
-          test "$approved" = "false"
           if ! cmp -s /tmp/compiled.norm /tmp/deployed.norm; then
             echo "Runtime bytecode mismatch"
             python3 - <<'PY'
@@ -82,4 +75,14 @@ jobs:
             exit 1
           fi
           echo "Runtime bytecode exact match: yes"
+          owner=$(cast call "$EXECUTOR" "owner()(address)" --rpc-url "$RPC_URL" 2>&1) || { echo "owner read failed: $owner"; exit 1; }
+          owner=$(printf '%s' "$owner" | tr '[:upper:]' '[:lower:]')
+          expected=$(printf '%s' "$EXPECTED_OWNER" | tr '[:upper:]' '[:lower:]')
+          echo "Owner read-back: $owner"
+          test "$owner" = "$expected"
+          approved=$(cast call "$EXECUTOR" "approvedV3Router(address)(bool)" "$V3_ROUTER" --rpc-url "$RPC_URL" 2>&1) || { echo "router read failed: $approved"; exit 1; }
+          approved=$(printf '%s' "$approved" | tr '[:upper:]' '[:lower:]')
+          echo "Candidate V3 router approved: $approved"
+          test "$approved" = "false"
+          echo "Read-only verification passed; no transactions were sent."
           echo "Read-only verification passed; no transactions were sent."
