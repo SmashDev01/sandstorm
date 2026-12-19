@@ -249,7 +249,7 @@ pub async fn serve(
     // for a shared public RPC quota by default.
     let proactive_scan_enabled = std::env::var("SANDSTORM_PROACTIVE_SCAN")
         .map(|value| value.eq_ignore_ascii_case("true") || value == "1")
-        .unwrap_or(false);
+        .unwrap_or(true);
     if proactive_scan_enabled {
         if let Ok(endpoint) = crate::network::websocket_url_env() {
             if !endpoint.trim().is_empty() {
@@ -4064,9 +4064,13 @@ pub async fn record_v3_pool(state: &AppState, pool: V3PoolSnapshot) {
         }
     }
     let mut snapshot = state.dashboard.write().await;
-    if snapshot.v3_pools.iter().any(|item| {
-        item.transaction_hash == pool.transaction_hash && item.pool_address == pool.pool_address
+    // A V3 pool is uniquely identified by its on-chain address, not by the
+    // pending transaction that caused discovery. Refresh the existing snapshot
+    // instead of retaining duplicate entries from repeated observations.
+    if let Some(existing) = snapshot.v3_pools.iter_mut().find(|item| {
+        item.pool_address.eq_ignore_ascii_case(&pool.pool_address)
     }) {
+        *existing = pool;
         return;
     }
     snapshot.v3_pools.insert(0, pool);
