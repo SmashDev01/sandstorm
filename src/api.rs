@@ -3069,7 +3069,9 @@ fn proactive_market_pairs(snapshot: &DashboardSnapshot) -> Vec<(String, String)>
             let a = hop[0].to_ascii_lowercase();
             let b = hop[1].to_ascii_lowercase();
             let key = if a <= b { (a, b) } else { (b, a) };
-            pairs.entry(key).or_insert_with(|| (hop[0].clone(), hop[1].clone()));
+            pairs
+                .entry(key)
+                .or_insert_with(|| (hop[0].clone(), hop[1].clone()));
             if pairs.len() >= PROACTIVE_MARKET_PAIR_LIMIT {
                 break;
             }
