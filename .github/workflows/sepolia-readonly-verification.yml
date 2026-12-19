@@ -57,18 +57,29 @@ jobs:
           cast code "$EXECUTOR" --rpc-url "$RPC_URL" > /tmp/deployed.hex
           tr -d '\r\n' < /tmp/compiled.hex | tr '[:upper:]' '[:lower:]' > /tmp/compiled.norm
           tr -d '\r\n' < /tmp/deployed.hex | tr '[:upper:]' '[:lower:]' > /tmp/deployed.norm
-          if ! cmp -s /tmp/compiled.norm /tmp/deployed.norm; then
-            echo "Runtime bytecode mismatch"
-            echo "compiled bytes: $(( ($(wc -c < /tmp/compiled.norm) - 2) / 2 ))"
-            echo "deployed bytes: $(( ($(wc -c < /tmp/deployed.norm) - 2) / 2 ))"
-            exit 1
-          fi
           owner=$(cast call "$EXECUTOR" "owner()(address)" --rpc-url "$RPC_URL" | tr '[:upper:]' '[:lower:]')
           expected=$(printf '%s' "$EXPECTED_OWNER" | tr '[:upper:]' '[:lower:]')
+          echo "Owner read-back: $owner"
           test "$owner" = "$expected"
           approved=$(cast call "$EXECUTOR" "approvedV3Router(address)(bool)" "$V3_ROUTER" --rpc-url "$RPC_URL" | tr '[:upper:]' '[:lower:]')
-          echo "Runtime bytecode exact match: yes"
-          echo "Owner: $owner"
           echo "Candidate V3 router approved: $approved"
           test "$approved" = "false"
+          if ! cmp -s /tmp/compiled.norm /tmp/deployed.norm; then
+            echo "Runtime bytecode mismatch"
+            python3 - <<'PY'
+          from pathlib import Path
+          a=Path('/tmp/compiled.norm').read_text().strip()
+          b=Path('/tmp/deployed.norm').read_text().strip()
+          n=min(len(a),len(b))
+          i=next((i for i in range(n) if a[i]!=b[i]), n)
+          print(f"compiled chars={len(a)} deployed chars={len(b)} first differing char={i}")
+          lo=max(0,i-48); hi=min(max(len(a),len(b)),i+96)
+          print("compiled context:",a[lo:hi])
+          print("deployed context:",b[lo:hi])
+          print("compiled tail:",a[-160:])
+          print("deployed tail:",b[-160:])
+          PY
+            exit 1
+          fi
+          echo "Runtime bytecode exact match: yes"
           echo "Read-only verification passed; no transactions were sent."
