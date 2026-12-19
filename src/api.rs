@@ -2012,19 +2012,20 @@ async fn executor_dry_run(
         9810,
         "eth_call",
         serde_json::json!([{"to":V2_ROUTER,"data":v2_quote_data}, "latest"]),
-    ).await?;
-    let intermediate_out = decode_v2_get_amounts_out(
-        v2_quote_raw.as_str().unwrap_or(""),
-    ).ok_or((
-        StatusCode::BAD_GATEWAY,
-        "V2 preflight quote returned malformed getAmountsOut data".to_owned(),
-    ))?;
+    )
+    .await?;
+    let intermediate_out =
+        decode_v2_get_amounts_out(v2_quote_raw.as_str().unwrap_or("")).ok_or((
+            StatusCode::BAD_GATEWAY,
+            "V2 preflight quote returned malformed getAmountsOut data".to_owned(),
+        ))?;
 
     let v3_quote_data = encode_quote_exact_input(
         &[USDC.to_owned(), WETH.to_owned()],
         &[500],
         &intermediate_out.to_string(),
-    ).ok_or((
+    )
+    .ok_or((
         StatusCode::BAD_REQUEST,
         "Could not encode V3 preflight quote".to_owned(),
     ))?;
@@ -2033,17 +2034,19 @@ async fn executor_dry_run(
         9811,
         "eth_call",
         serde_json::json!([{"to":UNISWAP_V3_QUOTER_V2,"data":v3_quote_data}, "latest"]),
-    ).await?;
-    let (final_out_raw, _) = decode_quote_exact_input(
-        v3_quote_raw.as_str().unwrap_or(""),
-    ).ok_or((
-        StatusCode::BAD_GATEWAY,
-        "V3 preflight quote returned malformed QuoterV2 data".to_owned(),
-    ))?;
-    let final_out = final_out_raw.parse::<u128>().map_err(|_| (
-        StatusCode::BAD_GATEWAY,
-        "V3 preflight quote amount exceeds supported u128 range".to_owned(),
-    ))?;
+    )
+    .await?;
+    let (final_out_raw, _) =
+        decode_quote_exact_input(v3_quote_raw.as_str().unwrap_or("")).ok_or((
+            StatusCode::BAD_GATEWAY,
+            "V3 preflight quote returned malformed QuoterV2 data".to_owned(),
+        ))?;
+    let final_out = final_out_raw.parse::<u128>().map_err(|_| {
+        (
+            StatusCode::BAD_GATEWAY,
+            "V3 preflight quote amount exceeds supported u128 range".to_owned(),
+        )
+    })?;
     let required_out = amount_in.checked_add(min_profit).ok_or((
         StatusCode::BAD_REQUEST,
         "amount_in plus min_profit overflows uint128".to_owned(),
