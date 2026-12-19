@@ -46,6 +46,38 @@ jobs:
             metadata
           }, null, 2));
           NODE
+      - name: Verify deployed Sepolia runtime and read-only configuration
+        env:
+          SEPOLIA_RPC_URL: https://ethereum-sepolia-rpc.publicnode.com
+          EXECUTOR: 0x7d59AEC53fF3e5B90712d0E24E85a56256BdCafA
+          EXPECTED_OWNER: 0xd809ee732545992AcFBcfE1EC9bE371caD1d98E
+          V3_ROUTER: 0x3bFA4769FB09eefC5a80d6E87c3B9C650f7Ae48
+        run: |
+          set -euo pipefail
+          compiled="$(tr -d '\r\n' < verification/deployed-runtime.hex | tr '[:upper:]' '[:lower:]')"
+          deployed="$(cast code "$EXECUTOR" --rpc-url "$SEPOLIA_RPC_URL" | tr -d '\r\n' | tr '[:upper:]' '[:lower:]')"
+          test -n "$deployed"
+          if [ "$compiled" != "$deployed" ]; then
+            echo "::error::Compiled runtime does not match deployed Sepolia runtime"
+            echo "compiled bytes: $(( (${#compiled} - 2) / 2 ))"
+            echo "deployed bytes: $(( (${#deployed} - 2) / 2 ))"
+            exit 1
+          fi
+          owner="$(cast call "$EXECUTOR" "owner()(address)" --rpc-url "$SEPOLIA_RPC_URL" | tr '[:upper:]' '[:lower:]')"
+          expected_owner="$(printf '%s' "$EXPECTED_OWNER" | tr '[:upper:]' '[:lower:]')"
+          if [ "$owner" != "$expected_owner" ]; then
+            echo "::error::Unexpected on-chain owner: $owner"
+            exit 1
+          fi
+          approved="$(cast call "$EXECUTOR" "approvedV3Router(address)(bool)" "$V3_ROUTER" --rpc-url "$SEPOLIA_RPC_URL" | tr '[:upper:]' '[:lower:]')"
+          echo "Runtime bytecode matches deployed Sepolia contract."
+          echo "Owner read-back: $owner"
+          echo "Candidate V3 router approval read-back: $approved"
+          if [ "$approved" != "false" ]; then
+            echo "::error::Expected candidate V3 router to remain unapproved; no transaction was sent."
+            exit 1
+          fi
+          echo "Read-only verification passed; no approvals or transactions sent."
       - uses: actions/upload-artifact@v4
         with:
           name: sandstorm-solidity-bytecode-ef817223
