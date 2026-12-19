@@ -3230,52 +3230,47 @@ async fn multi_market_arbitrage_diagnostics(
         }
         let (Some(d0), Some(d1)) = (pool.token0_decimals, pool.token1_decimals) else {
             skipped.push(serde_json::json!({
-                "token0": pool.token0, "token1": pool.token1,
+                "token_in": pool.token_in, "token_out": pool.token_out,
                 "reason": "verified token decimals unavailable from V2 metadata"
             }));
             continue;
         };
         if d0 > 18 || d1 > 18 {
             skipped.push(serde_json::json!({
-                "token0": pool.token0, "token1": pool.token1,
+                "token_in": pool.token_in, "token_out": pool.token_out,
                 "reason": "token decimals exceed supported safe sizing range (0..=18)"
             }));
             continue;
         }
-        let key = (
-            pool.token0.to_ascii_lowercase(),
-            pool.token1.to_ascii_lowercase(),
-        );
+        let token_in = pool.token_in.trim();
+        let token_out = pool.token_out.trim();
+        if token_in.eq_ignore_ascii_case(token_out)
+            || token_in.len() != 42
+            || token_out.len() != 42
+            || !token_in.starts_with("0x")
+            || !token_out.starts_with("0x")
+        {
+            skipped.push(serde_json::json!({
+                "token_in": token_in, "token_out": token_out,
+                "reason": "invalid or identical V2 swap token addresses"
+            }));
+            continue;
+        }
+        let decimals_in = if token_in.eq_ignore_ascii_case(&pool.token0) { d0 } else { d1 };
+        let key = {
+            let a = token_in.to_ascii_lowercase();
+            let b = token_out.to_ascii_lowercase();
+            if a <= b { (a, b) } else { (b, a) }
+        };
         markets
             .entry(key)
-            .or_insert((pool.token0.clone(), pool.token1.clone(), d0));
+            .or_insert((token_in.to_owned(), token_out.to_owned(), decimals_in));
     }
-    let v3_pairs: std::collections::BTreeSet<(String, String)> = snapshot
-        .v3_pools
-        .iter()
-        .filter(|p| {
-            now.saturating_sub(p.observed_at_unix_secs) <= MAX_POOL_AGE_SECS
-                && p.liquidity.parse::<u128>().is_ok_and(|v| v > 0)
-        })
-        .map(|p| {
-            let a = p.token0.to_ascii_lowercase();
-            let b = p.token1.to_ascii_lowercase();
-            if a <= b {
-                (a, b)
-            } else {
-                (b, a)
-            }
-        })
-        .collect();
     drop(snapshot);
 
     let mut evaluated = Vec::new();
     for ((a, b), (token_in, token_out, decimals)) in markets.into_iter().take(MAX_MARKETS) {
-        let key = if a <= b {
-            (a.clone(), b.clone())
-        } else {
-            (b.clone(), a.clone())
-        };
+        let key = (a, b);
         let v3_count = {
             let snap = state.dashboard.read().await;
             snap.v3_pools
