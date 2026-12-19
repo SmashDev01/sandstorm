@@ -1932,6 +1932,7 @@ async fn executor_dry_run(
         WETH,
         USDC,
         500,
+        0,
         amount_in,
         min_intermediate,
         min_final,
