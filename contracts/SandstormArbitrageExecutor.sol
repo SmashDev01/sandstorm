@@ -163,7 +163,9 @@ contract SandstormArbitrageExecutor {
         }
         if (tokenIn == address(0) || intermediateToken == address(0) ||
             tokenIn == intermediateToken) revert InvalidAddress();
-        if (amountIn == 0) revert InvalidAmount();
+        if (amountIn == 0 || minIntermediateOut == 0 || minFinalOut == 0 || minProfit == 0) {
+            revert InvalidAmount();
+        }
         if (deadline < block.timestamp) revert Expired();
 
         uint256 startingBalance = IERC20Minimal(tokenIn).balanceOf(address(this));
