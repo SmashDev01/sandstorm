@@ -2182,7 +2182,7 @@ async fn executor_dry_run(
         return Err((
             StatusCode::UNPROCESSABLE_ENTITY,
             format!(
-                "GROSS_LOSS: best supported route {:?}, fee_tier={v3_fee}, amount_in={amount_in} wei, intermediate_out={intermediate_out}, final_out={final_out} wei, {gross_delta}, required_min_profit={min_profit} wei. No execution attempted.",
+                "GROSS_LOSS: best supported route {:?}, fee_tiers={v3_fee}/{v3_fee_second}, amount_in={amount_in} wei, intermediate_out={intermediate_out}, final_out={final_out} wei, {gross_delta}, required_min_profit={min_profit} wei. No execution attempted.",
                 route
             ),
         ));
