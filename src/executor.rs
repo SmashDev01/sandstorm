@@ -68,7 +68,7 @@ pub fn encode_executor_calldata(
         || min_profit == 0
         || deadline == 0
         || token_in.eq_ignore_ascii_case(intermediate_token)
-        || v2_router.eq_ignore_ascii_case(v3_router)
+        || (route != ExecutorRoute::V3ThenV3 && v2_router.eq_ignore_ascii_case(v3_router))
     {
         return None;
     }
@@ -243,6 +243,28 @@ mod tests {
         let v2_first = legacy(ExecutorRoute::V2ThenV3);
         let v3_first = legacy(ExecutorRoute::V3ThenV2);
         assert_ne!(&v2_first[..10], &v3_first[..10]);
+    }
+
+    #[test]
+    fn allows_same_router_for_v3_then_v3() {
+        let data = encode_executor_calldata(
+            ExecutorRoute::V3ThenV3,
+            B,
+            B,
+            C,
+            D,
+            100,
+            500,
+            100,
+            110,
+            105,
+            5,
+            999,
+        )
+        .unwrap();
+        assert_eq!(data.len(), 2 + 4 * 2 + 11 * 64);
+        assert_eq!(&data[10..74], format!("{:0>64}", &B[2..]).as_str());
+        assert_eq!(&data[74..138], format!("{:0>64}", &B[2..]).as_str());
     }
 
     #[test]
