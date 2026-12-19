@@ -1880,7 +1880,7 @@ async fn executor_dry_run(
 
     // WETH balance mapping slot 3. State override exists only inside these RPC calls.
     let mut mapping_input = [0_u8; 64];
-    let address_bytes = &WETH.as_bytes()[2..];
+    let address_bytes = &EXECUTOR.as_bytes()[2..];
     for i in 0..20 {
         let hi = u8::from_str_radix(
             std::str::from_utf8(&address_bytes[i * 2..i * 2 + 1]).unwrap_or("0"),
