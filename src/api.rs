@@ -1627,11 +1627,15 @@ struct ExecutorDryRunRequest {
 fn dry_run_amount_in() -> String {
     "1000000000000000".to_owned()
 }
+// The diagnostic GET performs eth_call only (never broadcasts). Use the
+// smallest nonzero swap bounds so this plumbing check does not impose an
+// invented 48-USDC intermediate quote or a fabricated final-output target.
+// The executor's independent min_profit and no-loss checks remain enforced.
 fn dry_run_min_intermediate() -> String {
-    "48000000".to_owned()
+    "1".to_owned()
 }
 fn dry_run_min_final() -> String {
-    "1004000000000000".to_owned()
+    "1".to_owned()
 }
 fn dry_run_min_profit() -> String {
     "1000000000".to_owned()
