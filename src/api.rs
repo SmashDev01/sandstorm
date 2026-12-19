@@ -214,7 +214,10 @@ pub fn app(state: AppState) -> Router {
         .route("/api/quote/v3", post(quote_v3))
         .route("/api/diagnostics/v3-quote", get(v3_quote_diagnostics))
         .route("/api/diagnostics/arbitrage", get(arbitrage_diagnostics))
-        .route("/api/diagnostics/markets", get(multi_market_arbitrage_diagnostics))
+        .route(
+            "/api/diagnostics/markets",
+            get(multi_market_arbitrage_diagnostics),
+        )
         .route("/api/compare/v3", post(compare_v3))
         .route("/api/compare", post(compare_cross_protocol))
         .route(
@@ -3239,32 +3242,55 @@ async fn multi_market_arbitrage_diagnostics(
             }));
             continue;
         }
-        let key = (pool.token0.to_ascii_lowercase(), pool.token1.to_ascii_lowercase());
-        markets.entry(key).or_insert((pool.token0.clone(), pool.token1.clone(), d0));
+        let key = (
+            pool.token0.to_ascii_lowercase(),
+            pool.token1.to_ascii_lowercase(),
+        );
+        markets
+            .entry(key)
+            .or_insert((pool.token0.clone(), pool.token1.clone(), d0));
     }
-    let v3_pairs: std::collections::BTreeSet<(String, String)> = snapshot.v3_pools.iter()
-        .filter(|p| now.saturating_sub(p.observed_at_unix_secs) <= MAX_POOL_AGE_SECS
-            && p.liquidity.parse::<u128>().is_ok_and(|v| v > 0))
+    let v3_pairs: std::collections::BTreeSet<(String, String)> = snapshot
+        .v3_pools
+        .iter()
+        .filter(|p| {
+            now.saturating_sub(p.observed_at_unix_secs) <= MAX_POOL_AGE_SECS
+                && p.liquidity.parse::<u128>().is_ok_and(|v| v > 0)
+        })
         .map(|p| {
             let a = p.token0.to_ascii_lowercase();
             let b = p.token1.to_ascii_lowercase();
-            if a <= b { (a,b) } else { (b,a) }
-        }).collect();
+            if a <= b {
+                (a, b)
+            } else {
+                (b, a)
+            }
+        })
+        .collect();
     drop(snapshot);
 
     let mut evaluated = Vec::new();
-    for ((a,b), (token_in, token_out, decimals)) in markets.into_iter().take(MAX_MARKETS) {
-        let key = if a <= b { (a.clone(),b.clone()) } else { (b.clone(),a.clone()) };
+    for ((a, b), (token_in, token_out, decimals)) in markets.into_iter().take(MAX_MARKETS) {
+        let key = if a <= b {
+            (a.clone(), b.clone())
+        } else {
+            (b.clone(), a.clone())
+        };
         let v3_count = {
             let snap = state.dashboard.read().await;
-            snap.v3_pools.iter().filter(|p| {
-                let x = p.token0.to_ascii_lowercase();
-                let y = p.token1.to_ascii_lowercase();
-                let pair = if x <= y {(x,y)} else {(y,x)};
-                pair == key && now.saturating_sub(p.observed_at_unix_secs) <= MAX_POOL_AGE_SECS
-                    && p.liquidity.parse::<u128>().is_ok_and(|v| v > 0)
-            }).map(|p| p.pool_address.to_ascii_lowercase())
-            .collect::<std::collections::BTreeSet<_>>().len()
+            snap.v3_pools
+                .iter()
+                .filter(|p| {
+                    let x = p.token0.to_ascii_lowercase();
+                    let y = p.token1.to_ascii_lowercase();
+                    let pair = if x <= y { (x, y) } else { (y, x) };
+                    pair == key
+                        && now.saturating_sub(p.observed_at_unix_secs) <= MAX_POOL_AGE_SECS
+                        && p.liquidity.parse::<u128>().is_ok_and(|v| v > 0)
+                })
+                .map(|p| p.pool_address.to_ascii_lowercase())
+                .collect::<std::collections::BTreeSet<_>>()
+                .len()
         };
         if v3_count < 2 {
             skipped.push(serde_json::json!({
@@ -3274,12 +3300,17 @@ async fn multi_market_arbitrage_diagnostics(
             continue;
         }
         let unit = 10u128.checked_pow(decimals as u32).ok_or((
-            StatusCode::BAD_REQUEST, "token unit overflow during sizing".to_owned()
+            StatusCode::BAD_REQUEST,
+            "token unit overflow during sizing".to_owned(),
         ))?;
         let mut sizes = Vec::new();
         for divisor in [1000u128, 100u128, 10u128] {
-            let Some(amount) = unit.checked_div(divisor) else { continue; };
-            if amount == 0 { continue; }
+            let Some(amount) = unit.checked_div(divisor) else {
+                continue;
+            };
+            if amount == 0 {
+                continue;
+            }
             let req = CrossProtocolCompareRequest {
                 token_in: token_in.clone(),
                 token_out: token_out.clone(),
@@ -3287,7 +3318,9 @@ async fn multi_market_arbitrage_diagnostics(
                 v2_fee_bps: 30,
             };
             match simulate_cross_venue_arbitrage(State(state.clone()), Json(req)).await {
-                Ok(Json(result)) => sizes.push(serde_json::to_value(result).unwrap_or(serde_json::Value::Null)),
+                Ok(Json(result)) => {
+                    sizes.push(serde_json::to_value(result).unwrap_or(serde_json::Value::Null))
+                }
                 Err((status, reason)) => sizes.push(serde_json::json!({
                     "amount_in": amount.to_string(),
                     "status": status.as_u16(),
