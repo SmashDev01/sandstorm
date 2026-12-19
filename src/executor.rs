@@ -125,7 +125,7 @@ mod tests {
     fn encodes_both_typed_executor_routes_with_expected_calldata_length() {
         for route in [ExecutorRoute::V2ThenV3, ExecutorRoute::V3ThenV2] {
             let data =
-                encode_executor_calldata(route, A, B, C, D, 3000, 3000, 100, 110, 105, 5, 999).unwrap();
+                encode_executor_calldata(route, A, B, C, D, 3000, 3000,  3000, 100, 110, 105, 5, 999).unwrap();
             assert_eq!(data.len(), 2 + 4 * 2 + 10 * 64);
             assert!(data.starts_with("0x"));
         }
@@ -141,7 +141,7 @@ mod tests {
             D,
             3000,
             3000,
-            100,
+             3000, 100,
             110,
             105,
             5,
@@ -155,7 +155,7 @@ mod tests {
             C,
             D,
             3000,
-            100,
+             3000, 100,
             0,
             105,
             5,
@@ -173,7 +173,7 @@ mod tests {
             C,
             D,
             3000,
-            100,
+             3000, 100,
             110,
             105,
             5,
@@ -187,7 +187,7 @@ mod tests {
             C,
             D,
             3000,
-            100,
+             3000, 100,
             110,
             105,
             5,
@@ -210,7 +210,7 @@ mod tests {
             C,
             C,
             3000,
-            100,
+             3000, 100,
             110,
             105,
             5,
@@ -224,7 +224,7 @@ mod tests {
             C,
             D,
             3000,
-            100,
+             3000, 100,
             110,
             105,
             5,
@@ -238,7 +238,7 @@ mod tests {
             C,
             D,
             3000,
-            100,
+             3000, 100,
             110,
             105,
             0,
@@ -256,7 +256,7 @@ mod tests {
             C,
             D,
             3000,
-            100,
+             3000, 100,
             110,
             105,
             5,
@@ -270,7 +270,7 @@ mod tests {
             C,
             D,
             3000,
-            100,
+             3000, 100,
             110,
             105,
             5,
@@ -279,4 +279,18 @@ mod tests {
         .unwrap();
         assert_ne!(&v2_first[..10], &v3_first[..10]);
     }
+
+    #[test]
+    fn encodes_v3_then_v3_with_two_router_addresses_and_fee_tiers() {
+        let data = encode_executor_calldata(
+            ExecutorRoute::V3ThenV3, A, B, C, D, 500, 3000,
+            100, 110, 105, 5, 999,
+        ).unwrap();
+        assert_eq!(data.len(), 2 + 4 * 2 + 11 * 64);
+        assert_eq!(&data[10..74], format!("{:0>64}", &A[2..]).as_str());
+        assert_eq!(&data[74..138], format!("{:0>64}", &B[2..]).as_str());
+        assert_eq!(&data[266..330], format!("{:0>64}", "1f4").as_str());
+        assert_eq!(&data[330..394], format!("{:0>64}", "bb8").as_str());
+    }
+
 }
