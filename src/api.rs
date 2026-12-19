@@ -1656,8 +1656,8 @@ struct ExecutorDryRunResponse {
     note: &'static str,
 }
 
-async fn executor_dry_run_diagnostics(
-) -> Result<Json<ExecutorDryRunResponse>, (StatusCode, String)> {
+async fn executor_dry_run_diagnostics() -> Result<Json<ExecutorDryRunResponse>, (StatusCode, String)>
+{
     // Reuse the exact read-only simulation with the documented conservative defaults.
     // This GET endpoint never signs or broadcasts a transaction.
     executor_dry_run(Json(ExecutorDryRunRequest {
