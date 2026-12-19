@@ -2063,8 +2063,8 @@ async fn executor_dry_run(
     }
 
     // Apply a 0.5% quote buffer to each leg while preserving nonzero bounds.
-    let safe_min_intermediate = intermediate_out.saturating_mul(9950) / 10000;
-    let safe_min_final = final_out.saturating_mul(9950) / 10000;
+    let safe_min_intermediate = (intermediate_out.saturating_mul(9950) / 10000).max(min_intermediate);
+    let safe_min_final = (final_out.saturating_mul(9950) / 10000).max(min_final);
     let data = crate::executor::encode_executor_calldata(
         route,
         V2_ROUTER,
