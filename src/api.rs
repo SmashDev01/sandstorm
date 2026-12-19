@@ -1648,6 +1648,7 @@ struct ExecutorDryRunResponse {
     simulated_profit: String,
     gas_estimate: String,
     gas_price_wei: String,
+    rpc_gas_price_wei: String,
     estimated_gas_cost_wei: String,
     required_profit_with_20pct_margin: String,
     passes_gas_safety_check: bool,
@@ -2008,13 +2009,16 @@ async fn executor_dry_run(
         })?;
     let price_raw = rpc(&mut socket, 9807, "eth_gasPrice", serde_json::json!([])).await?;
     let price_hex = price_raw.as_str().unwrap_or("0x0");
-    let gas_price = u128::from_str_radix(price_hex.strip_prefix("0x").unwrap_or(price_hex), 16)
+    let rpc_gas_price = u128::from_str_radix(price_hex.strip_prefix("0x").unwrap_or(price_hex), 16)
         .map_err(|_| {
             (
                 StatusCode::BAD_GATEWAY,
                 "Invalid eth_gasPrice quantity".to_owned(),
             )
         })?;
+    // Treat sub-1-gwei Sepolia quotes as unreliable for safety calculations.
+    // The effective price is floored conservatively; retain the raw RPC value for diagnostics.
+    let gas_price = rpc_gas_price.max(1_000_000_000_u128);
     let block = rpc(&mut socket, 9808, "eth_blockNumber", serde_json::json!([])).await?;
     let block_number = block.as_str().unwrap_or("unknown").to_owned();
     let gas_cost = gas
@@ -2031,7 +2035,8 @@ async fn executor_dry_run(
         chain_id, block_number, executor: EXECUTOR, route: "v2_then_v3",
         amount_in: amount_in.to_string(), simulated_amount_out: amount_out.to_string(),
         simulated_profit: profit.to_string(), gas_estimate: gas.to_string(),
-        gas_price_wei: gas_price.to_string(), estimated_gas_cost_wei: gas_cost.to_string(),
+        gas_price_wei: gas_price.to_string(), rpc_gas_price_wei: rpc_gas_price.to_string(),
+        estimated_gas_cost_wei: gas_cost.to_string(),
         required_profit_with_20pct_margin: required.to_string(),
         passes_gas_safety_check: profit > required,
         simulation_only: true, broadcast: false,
