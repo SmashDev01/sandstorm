@@ -3256,11 +3256,19 @@ async fn multi_market_arbitrage_diagnostics(
             }));
             continue;
         }
-        let decimals_in = if token_in.eq_ignore_ascii_case(&pool.token0) { d0 } else { d1 };
+        let decimals_in = if token_in.eq_ignore_ascii_case(&pool.token0) {
+            d0
+        } else {
+            d1
+        };
         let key = {
             let a = token_in.to_ascii_lowercase();
             let b = token_out.to_ascii_lowercase();
-            if a <= b { (a, b) } else { (b, a) }
+            if a <= b {
+                (a, b)
+            } else {
+                (b, a)
+            }
         };
         markets
             .entry(key)
