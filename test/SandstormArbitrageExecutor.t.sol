@@ -293,6 +293,7 @@ contract SandstormArbitrageExecutorTest {
         executor.setV3Router(address(firstV3), true);
         executor.setV3Router(address(secondV3), true);
         tokenA.mint(address(executor), 1_000);
+        tokenB.mint(address(firstV3), 2_000);
         tokenB.mint(address(secondV3), 2_000);
         tokenA.mint(address(secondV3), 2_000);
 
