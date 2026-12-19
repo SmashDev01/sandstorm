@@ -1715,7 +1715,7 @@ async fn executor_dry_run_diagnostics() -> Json<serde_json::Value> {
 async fn executor_dry_run(
     Json(request): Json<ExecutorDryRunRequest>,
 ) -> Result<Json<ExecutorDryRunResponse>, (StatusCode, String)> {
-    const EXECUTOR: &str = "0x7F00A771EBa409457940D1e9aecf2e14D4261C61";
+    const EXECUTOR: &str = "0x7d59AEC53fF3e5B90712d0E24E85a56256BdCafA";
     const OWNER: &str = "0xD809Ee732545992AcFBcfE1EC9bE371caD1d98E3";
     const WETH: &str = "0xfff9976782d46cc05630d1f6ebab18b2324d6b14";
     const USDC: &str = "0x1c7d4b196cb0c7b01d743fbc6116a902379c7238";
@@ -1874,55 +1874,21 @@ async fn executor_dry_run(
         ));
     }
 
-    // Confirm executor owner and both router allowlist entries before simulating.
-    for (id, selector, expected, label) in [
-        (9802_u64, "0x8da5cb5b", OWNER, "owner"),
-        (9803_u64, "0x88c6e485", V2_ROUTER, "V2 router approval"),
-        (9804_u64, "0xf9890cf6", V3_ROUTER, "V3 router approval"),
-    ] {
-        // Public mapping getters take the router address as their ABI argument.
-        // owner() is a zero-argument getter; approval mappings are not.
-        let getter_data = if label == "owner" {
-            selector.to_owned()
-        } else {
-            format!("{}{:0>64}", selector, &expected[2..])
-        };
-        let result = rpc(
-            &mut socket,
-            id,
-            "eth_call",
-            serde_json::json!([
-                {"to":EXECUTOR,"data":getter_data}, "latest"
-            ]),
-        )
-        .await
-        .map_err(|(status, message)| {
-            (
-                status,
-                format!("Executor {label} preflight eth_call failed: {message}"),
-            )
-        })?;
-        let raw = result.as_str().unwrap_or("");
-        if raw.len() < 66 {
-            return Err((
-                StatusCode::PRECONDITION_FAILED,
-                format!("Executor {label} check returned malformed data; refusing dry-run"),
-            ));
-        }
-        if label == "owner" {
-            if !raw[raw.len() - 40..].eq_ignore_ascii_case(&expected[2..]) {
-                return Err((
-                    StatusCode::PRECONDITION_FAILED,
-                    "Executor owner does not match the configured owner; refusing dry-run"
-                        .to_owned(),
-                ));
-            }
-        } else if !raw.ends_with("0000000000000000000000000000000000000001") {
-            return Err((
-                StatusCode::PRECONDITION_FAILED,
-                format!("Executor {label} is not enabled; refusing dry-run"),
-            ));
-        }
+    // Confirm live ownership. Router approvals remain false on-chain; the
+    // simulation below enables them only through eth_call state overrides.
+    let owner_result = rpc(
+        &mut socket,
+        9802,
+        "eth_call",
+        serde_json::json!([{"to": EXECUTOR, "data": "0x8da5cb5b"}, "latest"]),
+    )
+    .await?;
+    let owner_raw = owner_result.as_str().unwrap_or("");
+    if owner_raw.len() < 66 || !owner_raw[owner_raw.len() - 40..].eq_ignore_ascii_case(&OWNER[2..]) {
+        return Err((
+            StatusCode::PRECONDITION_FAILED,
+            "Executor owner does not match the configured owner; refusing dry-run".to_owned(),
+        ));
     }
 
     let data = crate::executor::encode_executor_calldata(
@@ -1944,35 +1910,43 @@ async fn executor_dry_run(
         "Could not encode fixed V2-to-V3 executor call".to_owned(),
     ))?;
 
-    // WETH balance mapping slot 3. State override exists only inside these RPC calls.
-    let mut mapping_input = [0_u8; 64];
-    let address_bytes = &EXECUTOR.as_bytes()[2..];
-    for i in 0..20 {
-        let hi = u8::from_str_radix(
-            std::str::from_utf8(&address_bytes[i * 2..i * 2 + 1]).unwrap_or("0"),
-            16,
-        )
-        .unwrap_or(0);
-        let lo = u8::from_str_radix(
-            std::str::from_utf8(&address_bytes[i * 2 + 1..i * 2 + 2]).unwrap_or("0"),
-            16,
-        )
-        .unwrap_or(0);
-        mapping_input[12 + i] = (hi << 4) | lo;
-    }
-    mapping_input[63] = 3;
-    let mut hasher = tiny_keccak::Keccak::v256();
-    use tiny_keccak::Hasher;
-    hasher.update(&mapping_input);
-    let mut slot_hash = [0_u8; 32];
-    hasher.finalize(&mut slot_hash);
-    let mut storage_key = String::from("0x");
-    for byte in slot_hash {
-        use std::fmt::Write as _;
-        write!(&mut storage_key, "{byte:02x}").ok();
-    }
+    // The executor layout is owner slot 0, approvedV2Router slot 1,
+    // approvedV3Router slot 2, entered slot 3. Build mapping keys as
+    // keccak256(abi.encode(address, slot)); these changes exist only in this
+    // eth_call state override and are never written on-chain.
+    let mapping_storage_key = |address: &str, slot: u8| -> Result<String, (StatusCode, String)> {
+        if address.len() != 42 || !address.starts_with("0x") {
+            return Err((StatusCode::BAD_REQUEST, format!("Invalid mapping address: {address}")));
+        }
+        let mut input = [0_u8; 64];
+        for i in 0..20 {
+            input[12 + i] = u8::from_str_radix(&address[2 + i * 2..4 + i * 2], 16)
+                .map_err(|_| (StatusCode::BAD_REQUEST, format!("Invalid mapping address: {address}")))?;
+        }
+        input[63] = slot;
+        let mut hasher = tiny_keccak::Keccak::v256();
+        use tiny_keccak::Hasher;
+        hasher.update(&input);
+        let mut hash = [0_u8; 32];
+        hasher.finalize(&mut hash);
+        let mut key = String::from("0x");
+        for byte in hash {
+            use std::fmt::Write as _;
+            write!(&mut key, "{byte:02x}").ok();
+        }
+        Ok(key)
+    };
+    let balance_slot = mapping_storage_key(EXECUTOR, 3)?;
+    let v2_approval_slot = mapping_storage_key(V2_ROUTER, 1)?;
+    let v3_approval_slot = mapping_storage_key(V3_ROUTER, 2)?;
     let balance_value = format!("0x{:064x}", 10_000_000_000_000_000_u128);
-    let overrides = serde_json::json!({(WETH): {"stateDiff": {(storage_key): balance_value}}});
+    let overrides = serde_json::json!({
+        (WETH): {"stateDiff": {(balance_slot): balance_value}},
+        (EXECUTOR): {"stateDiff": {
+            (v2_approval_slot): format!("0x{:064x}", 1_u8),
+            (v3_approval_slot): format!("0x{:064x}", 1_u8)
+        }}
+    });
     // Verify the ephemeral storage override through the token's own balanceOf
     // getter before invoking the executor. This isolates storage-layout/RPC issues.
     let mut balance_call = String::from("0x70a08231");
@@ -2149,7 +2123,7 @@ async fn executor_dry_run(
         required_profit_with_20pct_margin: required.to_string(),
         passes_gas_safety_check: profit > required,
         simulation_only: true, broadcast: false,
-        note: "Read-only Sepolia eth_call and eth_estimateGas using a temporary WETH balance override. The override is not written on-chain. No signing or broadcast occurs. A passing dry-run is not a guarantee of execution or profitability after state changes."
+        note: "Read-only Sepolia eth_call and eth_estimateGas using temporary WETH balance and router-allowlist storage overrides. These overrides exist only inside the simulation and are not written on-chain. No signing or broadcast occurs. A passing dry-run is not a guarantee of execution or profitability after state changes."
     }))
 }
 
