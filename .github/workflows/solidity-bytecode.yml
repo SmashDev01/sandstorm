@@ -1,6 +1,6 @@
 name: Solidity runtime bytecode verification
 
-on:
+"on":
   push:
     branches: ["main"]
     paths:
