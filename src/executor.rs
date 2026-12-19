@@ -68,8 +68,7 @@ pub fn encode_executor_calldata(
         || min_profit == 0
         || deadline == 0
         || token_in.eq_ignore_ascii_case(intermediate_token)
-        || (route != ExecutorRoute::V3ThenV3
-            && v2_router.eq_ignore_ascii_case(v3_router))
+        || (route != ExecutorRoute::V3ThenV3 && v2_router.eq_ignore_ascii_case(v3_router))
     {
         return None;
     }
