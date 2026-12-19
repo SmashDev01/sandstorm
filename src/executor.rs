@@ -60,7 +60,8 @@ pub fn encode_executor_calldata(
     min_profit: u128,
     deadline: u128,
 ) -> Option<String> {
-    if v3_fee > 0x00ff_ffff || (route == ExecutorRoute::V3ThenV3 && v3_fee_second > 0x00ff_ffff)
+    if v3_fee > 0x00ff_ffff
+        || (route == ExecutorRoute::V3ThenV3 && v3_fee_second > 0x00ff_ffff)
         || amount_in == 0
         || min_intermediate_out == 0
         || min_final_out == 0
@@ -84,7 +85,11 @@ pub fn encode_executor_calldata(
     let mut hash = [0_u8; 32];
     hasher.finalize(&mut hash);
 
-    let word_count = if route == ExecutorRoute::V3ThenV3 { 11 } else { 10 };
+    let word_count = if route == ExecutorRoute::V3ThenV3 {
+        11
+    } else {
+        10
+    };
     let mut bytes = Vec::with_capacity(4 + 32 * word_count);
     bytes.extend_from_slice(&hash[..4]);
     let (first_router, second_router) = match route {
@@ -99,7 +104,13 @@ pub fn encode_executor_calldata(
     if route == ExecutorRoute::V3ThenV3 {
         values.push(u128::from(v3_fee_second));
     }
-    values.extend([amount_in, min_intermediate_out, min_final_out, min_profit, deadline]);
+    values.extend([
+        amount_in,
+        min_intermediate_out,
+        min_final_out,
+        min_profit,
+        deadline,
+    ]);
     for value in values {
         bytes.extend_from_slice(&uint_word(value));
     }
@@ -122,21 +133,7 @@ mod tests {
     const D: &str = "0x4444444444444444444444444444444444444444";
 
     fn legacy(route: ExecutorRoute) -> String {
-        encode_executor_calldata(
-            route,
-            A,
-            B,
-            C,
-            D,
-            3000,
-            0,
-            100,
-            110,
-            105,
-            5,
-            999,
-        )
-        .unwrap()
+        encode_executor_calldata(route, A, B, C, D, 3000, 0, 100, 110, 105, 5, 999).unwrap()
     }
 
     #[test]
