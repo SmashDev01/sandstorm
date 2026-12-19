@@ -1907,6 +1907,38 @@ async fn executor_dry_run(
     }
     let balance_value = format!("0x{:064x}", 10_000_000_000_000_000_u128);
     let overrides = serde_json::json!({(WETH): {"stateDiff": {(storage_key): balance_value}}});
+    // Verify the ephemeral storage override through the token's own balanceOf
+    // getter before invoking the executor. This isolates storage-layout/RPC issues.
+    let mut balance_call = String::from("0x70a08231");
+    balance_call.push_str(&format!("{:0>64}", &EXECUTOR[2..]));
+    let overridden_balance_raw = rpc(
+        &mut socket,
+        9809,
+        "eth_call",
+        serde_json::json!([
+            {"to":WETH,"data":balance_call}, "latest", overrides.clone()
+        ]),
+    )
+    .await
+    .map_err(|(status, message)| (
+        status,
+        format!("WETH balance override probe failed: {message}"),
+    ))?;
+    let overridden_balance_hex = overridden_balance_raw.as_str().unwrap_or("0x");
+    let overridden_balance = u128::from_str_radix(
+        overridden_balance_hex.strip_prefix("0x").unwrap_or("0"), 16
+    ).map_err(|_| (
+        StatusCode::BAD_GATEWAY,
+        format!("WETH balance override probe returned invalid data: {overridden_balance_hex}"),
+    ))?;
+    if overridden_balance < amount_in {
+        return Err((
+            StatusCode::PRECONDITION_FAILED,
+            format!(
+                "Temporary WETH balance override did not take effect: balanceOf(executor)={overridden_balance}, required={amount_in}; refusing executor simulation"
+            ),
+        ));
+    }
     let tx = serde_json::json!({"from":OWNER,"to":EXECUTOR,"data":data,"value":"0x0"});
     let call = rpc(
         &mut socket,
