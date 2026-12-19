@@ -3580,7 +3580,6 @@ async fn multi_market_arbitrage_diagnostics(
                 }
             }
         } else {
-            decimals_lookup_failures = v3_only_candidates.len();
             for (_, (token_a, token_b, _)) in &v3_only_candidates {
                 skipped.push(serde_json::json!({
                     "token_in": token_a, "token_out": token_b,
