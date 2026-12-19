@@ -145,7 +145,7 @@ pub fn decode_slot0(result: &str) -> Option<(String, i32, u32, u32)> {
     if raw.len() != 256 || !raw.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return None;
     }
-    let sqrt_price = format!("0x{}", &raw[24..64].to_ascii_lowercase());
+    let sqrt_price = format!("0x{}", raw[24..64].to_ascii_lowercase());
     let tick_raw = u32::from_str_radix(&raw[122..128], 16).ok()?;
     let tick = if tick_raw & 0x0080_0000 != 0 {
         (tick_raw | 0xff00_0000) as i32
