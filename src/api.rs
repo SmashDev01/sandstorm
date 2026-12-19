@@ -1990,8 +1990,7 @@ async fn executor_dry_run(
         )
         .await
         {
-            if let Some(v2_intermediate) =
-                decode_v2_get_amounts_out(raw.as_str().unwrap_or(""))
+            if let Some(v2_intermediate) = decode_v2_get_amounts_out(raw.as_str().unwrap_or(""))
             {
                 for (index, fee) in fee_tiers.iter().copied().enumerate() {
                     let Some(quote_data) = encode_quote_exact_input(
@@ -2014,8 +2013,7 @@ async fn executor_dry_run(
                     else {
                         continue;
                     };
-                    let Some((returned, _)) =
-                        decode_quote_exact_input(raw.as_str().unwrap_or(""))
+                    let Some((returned, _)) = decode_quote_exact_input(raw.as_str().unwrap_or(""))
                     else {
                         continue;
                     };
@@ -2058,8 +2056,7 @@ async fn executor_dry_run(
         else {
             continue;
         };
-        let Some((intermediate, _)) = decode_quote_exact_input(raw.as_str().unwrap_or(""))
-        else {
+        let Some((intermediate, _)) = decode_quote_exact_input(raw.as_str().unwrap_or("")) else {
             continue;
         };
         let Ok(intermediate) = intermediate.parse::<u128>() else {
@@ -2114,8 +2111,7 @@ async fn executor_dry_run(
         else {
             continue;
         };
-        let Some((intermediate, _)) =
-            decode_quote_exact_input(first_raw.as_str().unwrap_or(""))
+        let Some((intermediate, _)) = decode_quote_exact_input(first_raw.as_str().unwrap_or(""))
         else {
             continue;
         };
@@ -2144,8 +2140,7 @@ async fn executor_dry_run(
             else {
                 continue;
             };
-            let Some((returned, _)) =
-                decode_quote_exact_input(second_raw.as_str().unwrap_or(""))
+            let Some((returned, _)) = decode_quote_exact_input(second_raw.as_str().unwrap_or(""))
             else {
                 continue;
             };
