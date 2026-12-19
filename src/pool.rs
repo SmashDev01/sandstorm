@@ -194,9 +194,8 @@ pub fn orient_reserves(
 mod tests {
     use super::{
         decode_decimals, decode_pair_address, decode_reserves, decode_token_address,
-        decode_v2_get_amounts_out, encode_decimals, encode_get_pair, encode_get_reserves,
-        encode_token0, encode_token1, encode_v2_get_amounts_out, eth_call_request, orient_reserves,
-        UNISWAP_V2_ROUTER,
+        encode_decimals, encode_get_pair, encode_get_reserves, encode_token0, encode_token1,
+        encode_v2_get_amounts_out, eth_call_request, orient_reserves, UNISWAP_V2_ROUTER,
     };
 
     fn address(value: u8) -> String {

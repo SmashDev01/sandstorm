@@ -53,6 +53,22 @@ contract SandstormMainnetForkTest {
         _assertExecutionGuard(reason);
     }
 
+    function testMainnetForkV3ThenV3RejectsUnprofitableRoute() external {
+        _fork();
+        SandstormArbitrageExecutor executor = new SandstormArbitrageExecutor(address(this));
+        executor.setV3Router(V3_ROUTER, true);
+        _fundUsdc(address(executor), 1_000_000);
+        (bool success, bytes memory reason) = address(executor).call(
+            abi.encodeCall(executor.executeV3ThenV3, (
+                V3_ROUTER, V3_ROUTER, USDC, WETH, uint24(500), uint24(3_000),
+                uint256(1_000_000), uint256(1), uint256(1),
+                uint256(type(uint128).max), block.timestamp + 120
+            ))
+        );
+        require(!success, "expected minimum-profit revert");
+        _assertExecutionGuard(reason);
+    }
+
     function testMainnetForkV3ThenV2RejectsUnprofitableRoute() external {
         _fork();
         SandstormArbitrageExecutor executor = new SandstormArbitrageExecutor(address(this));

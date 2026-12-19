@@ -8,7 +8,9 @@ The executor has passed the repository's Solidity compile, local mock-router tes
 
 ## Existing Sepolia instance warning
 
-The instance deployed earlier at `0xB0c8F0eb0138B38D23A188c090F206B3bA946580` was built with the legacy Uniswap V3 `ISwapRouter` tuple, which includes a `deadline`. It is **not compatible** with Uniswap Sepolia `SwapRouter02` (`0x3bFA4769FB09eefC5a80d6E87c3B9C650f7Ae48E`), whose `ExactInputSingleParams` omits `deadline`. Do not approve that router on the old instance or fund it. The corrected source now matches SwapRouter02; deploy a fresh Sepolia instance from the updated source and verify its bytecode before configuring allowlists.
+The repository's README previously listed `0x7F00A771EBa409457940D1e9aecf2e14D4261C61`, while an earlier draft of this guide listed `0xB0c8F0eb0138B38D23A188c090F206B3bA946580`. These records conflict; the latter address currently has no visible Sepolia transactions on the explorer. Do not assume either address is the current executor or use either for approvals. Before relying on a prior deployment, query Sepolia `eth_getCode`, verify its runtime bytecode against the exact compiler settings and source, read `owner()`, and check each router allowlist entry. A contract address or explorer page alone is not proof of source identity or configuration.
+
+The new V3→V3 function requires a fresh deployment from this source. It is not added to any existing contract by updating Railway or GitHub.
 
 ## Deploy to a test network first
 
@@ -28,7 +30,7 @@ read -rsp "Test wallet private key: " DEPLOYER_PRIVATE_KEY; echo
 export DEPLOYER_PRIVATE_KEY
 ```
 
-After reviewing the compiled source and confirming the wallet is funded with testnet ETH for gas, deploy to the test network:
+After reviewing the compiled source and confirming the wallet is funded with Sepolia test ETH for gas, deploy to the test network. The signing key stays in your local terminal and is never pasted into ChatGPT, GitHub, or Railway:
 
 ```sh
 forge create --rpc-url "$ETH_RPC_URL" --private-key "$DEPLOYER_PRIVATE_KEY" --broadcast --constructor-args "$DEPLOYER_ADDRESS" contracts/SandstormArbitrageExecutor.sol:SandstormArbitrageExecutor
@@ -50,6 +52,10 @@ curl -X POST "https://sandstorm-production-223898dd.up.railway.app/api/executor/
 This endpoint checks Ethereum mainnet only (chain ID 1). A testnet deployment will correctly show no code on mainnet. For testnet verification, query that testnet's own RPC with `eth_getCode`.
 
 Bytecode presence is only the first check. Before any call, verify the explorer source and constructor owner, confirm the router addresses independently, configure the V2/V3 router allowlists from the owner wallet, and confirm token balances and allowances. The current executor supports ordinary ERC-20 tokens; fee-on-transfer and rebasing token behavior is not supported by this design.
+
+## Sepolia V3 router configuration
+
+The official Uniswap V3 SwapRouter02 deployment on Ethereum Sepolia is `0x3bFA4769FB09eefC5a80d6E87c3B9C650f7Ae48E` (verify against the live Uniswap deployments page before use). The executor constructor only sets the owner; it does not silently approve any router. After deployment, the owner may call `setV3Router(0x3bFA4769FB09eefC5a80d6E87c3B9C650f7Ae48E, true)` as a separate transaction. Do not add any router until its chain, bytecode, ABI, and intended role have been verified. Router allowlisting is not the same as token approval or funding; do not fund the executor for deployment verification.
 
 ## Mainnet deployment gate
 

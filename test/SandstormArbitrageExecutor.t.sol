@@ -283,4 +283,53 @@ contract SandstormArbitrageExecutorTest {
         require(!success, "non-owner withdrew tokens");
         require(tokenA.balanceOf(address(executor)) == 1_000, "funds changed");
     }
+
+    function testProfitableV3ThenV3RouteUsesIndependentRoutersAndFees() external {
+        SandstormArbitrageExecutor executor = new SandstormArbitrageExecutor(address(this));
+        MockToken tokenA = new MockToken();
+        MockToken tokenB = new MockToken();
+        MockV3Router firstV3 = new MockV3Router(11_000);
+        MockV3Router secondV3 = new MockV3Router(10_000);
+        executor.setV3Router(address(firstV3), true);
+        executor.setV3Router(address(secondV3), true);
+        tokenA.mint(address(executor), 1_000);
+        tokenB.mint(address(firstV3), 2_000);
+        tokenB.mint(address(secondV3), 2_000);
+        tokenA.mint(address(secondV3), 2_000);
+
+        (uint256 finalOut, uint256 profit) = executor.executeV3ThenV3(
+            address(firstV3), address(secondV3), address(tokenA), address(tokenB),
+            500, 3_000, 1_000, 1_100, 1_100, 100, block.timestamp + 60
+        );
+        require(finalOut == 1_100, "final output");
+        require(profit == 100, "profit");
+        require(tokenA.balanceOf(address(executor)) == 1_100, "ending balance");
+        require(tokenA.allowance(address(executor), address(firstV3)) == 0, "first allowance");
+        require(tokenB.allowance(address(executor), address(secondV3)) == 0, "second allowance");
+    }
+
+    function testV3ThenV3RejectsUnprofitableRouteAndRollsBack() external {
+        SandstormArbitrageExecutor executor = new SandstormArbitrageExecutor(address(this));
+        MockToken tokenA = new MockToken();
+        MockToken tokenB = new MockToken();
+        MockV3Router firstV3 = new MockV3Router(10_000);
+        MockV3Router secondV3 = new MockV3Router(10_000);
+        executor.setV3Router(address(firstV3), true);
+        executor.setV3Router(address(secondV3), true);
+        tokenA.mint(address(executor), 1_000);
+        tokenB.mint(address(firstV3), 2_000);
+        tokenB.mint(address(secondV3), 2_000);
+        tokenA.mint(address(secondV3), 2_000);
+        (bool success,) = address(executor).call(
+            abi.encodeCall(executor.executeV3ThenV3, (
+                address(firstV3), address(secondV3), address(tokenA), address(tokenB),
+                uint24(500), uint24(3_000), uint256(1_000), uint256(1_000),
+                uint256(1_000), uint256(1), block.timestamp + 60
+            ))
+        );
+        require(!success, "unprofitable route accepted");
+        require(tokenA.balanceOf(address(executor)) == 1_000, "atomic rollback");
+        require(tokenB.balanceOf(address(executor)) == 0, "intermediate rollback");
+    }
+
 }
