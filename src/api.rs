@@ -3039,21 +3039,62 @@ where
 }
 
 // Bounded, read-only market discovery runs independently of pending swaps.
-// This Sepolia test pair is scanned on startup and refreshed every
-// minute so cached snapshots remain inside the evaluator's 120-second freshness window.
-const PROACTIVE_MARKET_PAIRS: &[(&str, &str)] = &[(
+// Always retain the canonical Sepolia WETH/USDC diagnostic pair, then add
+// adjacent token pairs seen in recently decoded public swaps. This avoids
+// limiting route discovery to one hard-coded market while bounding RPC load.
+const PROACTIVE_MARKET_PAIR_LIMIT: usize = 8;
+const DIAGNOSTIC_MARKET_PAIR: (&str, &str) = (
     "0xfff9976782d46cc05630d1f6ebab18b2324d6b14", // Sepolia WETH
     "0x1c7d4b196cb0c7b01d743fbc6116a902379c7238", // Circle Sepolia USDC
-)];
+);
+
+fn proactive_market_pairs(snapshot: &DashboardSnapshot) -> Vec<(String, String)> {
+    let mut pairs = std::collections::BTreeMap::<(String, String), (String, String)>::new();
+    let (anchor_a, anchor_b) = DIAGNOSTIC_MARKET_PAIR;
+    pairs.insert(
+        (anchor_a.to_ascii_lowercase(), anchor_b.to_ascii_lowercase()),
+        (anchor_a.to_owned(), anchor_b.to_owned()),
+    );
+
+    // Candidates are already bounded by record_opportunity; iterate newest first
+    // and stop once the per-cycle pair budget is reached.
+    for candidate in &snapshot.opportunity_candidates {
+        let Some(decoded) = candidate.decoded_swap.as_ref() else {
+            continue;
+        };
+        for hop in decoded.token_path.windows(2) {
+            if hop.len() != 2 || hop[0].eq_ignore_ascii_case(&hop[1]) {
+                continue;
+            }
+            let a = hop[0].to_ascii_lowercase();
+            let b = hop[1].to_ascii_lowercase();
+            let key = if a <= b { (a, b) } else { (b, a) };
+            pairs.entry(key).or_insert_with(|| (hop[0].clone(), hop[1].clone()));
+            if pairs.len() >= PROACTIVE_MARKET_PAIR_LIMIT {
+                break;
+            }
+        }
+        if pairs.len() >= PROACTIVE_MARKET_PAIR_LIMIT {
+            break;
+        }
+    }
+
+    pairs.into_values().collect()
+}
 
 async fn proactive_market_scan_loop(endpoint: String, state: AppState) {
     loop {
+        let pairs = {
+            let snapshot = state.dashboard.read().await;
+            proactive_market_pairs(&snapshot)
+        };
+
         match connect_async(&endpoint).await {
             Ok((mut socket, _)) => {
                 let mut refreshed_v2 = 0usize;
                 let mut refreshed_v3 = 0usize;
 
-                for (token_a, token_b) in PROACTIVE_MARKET_PAIRS {
+                for (token_a, token_b) in &pairs {
                     match discover_v3_pair_on_demand(&mut socket, &state, token_a, token_b).await {
                         Ok(count) => refreshed_v3 += count,
                         Err(error) => tracing::warn!(
@@ -3076,7 +3117,7 @@ async fn proactive_market_scan_loop(endpoint: String, state: AppState) {
 
                 let snapshot = state.dashboard.read().await;
                 tracing::info!(
-                    pair_count = PROACTIVE_MARKET_PAIRS.len(),
+                    pair_count = pairs.len(),
                     refreshed_v2,
                     refreshed_v3,
                     cached_v2 = snapshot.pools.len(),
