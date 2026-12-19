@@ -1,0 +1,52 @@
+name: Solidity runtime bytecode verification
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "contracts/**"
+      - "foundry.toml"
+      - ".github/workflows/solidity-bytecode.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ef817223f18df0c72a8b375fc5b455941ada2eb3
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: stable
+      - name: Build exact Solidity source
+        run: forge build --force --extra-output-files metadata
+      - name: Export runtime bytecode and compiler metadata
+        run: |
+          mkdir -p verification
+          node - <<'NODE'
+          const fs = require('fs');
+          const p = 'out/SandstormArbitrageExecutor.sol/SandstormArbitrageExecutor.json';
+          const a = JSON.parse(fs.readFileSync(p, 'utf8'));
+          const c = a.contract;
+          const evm = c.evm;
+          fs.writeFileSync('verification/deployed-runtime.hex', '0x' + evm.deployedBytecode.object + '\\n');
+          fs.writeFileSync('verification/creation-bytecode.hex', '0x' + evm.bytecode.object + '\\n');
+          fs.writeFileSync('verification/compiler-metadata.json', JSON.stringify({
+            compiler: a.compiler,
+            settings: a.settings,
+            sourceName: a.sourceName,
+            contractName: a.contractName,
+            deployedBytecodeImmutableReferences: evm.deployedBytecode.immutableReferences,
+            deployedBytecodeLinkReferences: evm.deployedBytecode.linkReferences,
+            metadata: c.metadata ? JSON.parse(c.metadata) : null
+          }, null, 2));
+          NODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sandstorm-solidity-bytecode-ef817223
+          path: verification/
+          if-no-files-found: error
