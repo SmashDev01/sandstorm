@@ -3283,10 +3283,12 @@ async fn multi_market_arbitrage_diagnostics(
                 .collect::<std::collections::BTreeSet<_>>()
                 .len()
         };
-        if v3_count < 2 {
+        // A V2 + one V3 pool is sufficient for cross-venue cycles.
+        // Two V3 pools are only required for V3-to-V3 comparisons.
+        if v3_count == 0 {
             skipped.push(serde_json::json!({
                 "token_in": token_in, "token_out": token_out,
-                "reason": "fewer than two fresh non-zero-liquidity V3 pools; no cross-venue round trip"
+                "reason": "no fresh non-zero-liquidity V3 pool; no cross-venue round trip"
             }));
             continue;
         }
