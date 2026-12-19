@@ -31,18 +31,18 @@ jobs:
           const fs = require('fs');
           const p = 'out/SandstormArbitrageExecutor.sol/SandstormArbitrageExecutor.json';
           const a = JSON.parse(fs.readFileSync(p, 'utf8'));
-          const c = a.contract;
-          const evm = c.evm;
-          fs.writeFileSync('verification/deployed-runtime.hex', '0x' + evm.deployedBytecode.object + '\\n');
-          fs.writeFileSync('verification/creation-bytecode.hex', '0x' + evm.bytecode.object + '\\n');
+          if (!a.deployedBytecode || !a.bytecode) throw new Error('Unexpected Foundry artifact shape');
+          const metadata = JSON.parse(a.metadata);
+          fs.writeFileSync('verification/deployed-runtime.hex', '0x' + a.deployedBytecode.object + '\n');
+          fs.writeFileSync('verification/creation-bytecode.hex', '0x' + a.bytecode.object + '\n');
           fs.writeFileSync('verification/compiler-metadata.json', JSON.stringify({
-            compiler: a.compiler,
-            settings: a.settings,
-            sourceName: a.sourceName,
-            contractName: a.contractName,
-            deployedBytecodeImmutableReferences: evm.deployedBytecode.immutableReferences,
-            deployedBytecodeLinkReferences: evm.deployedBytecode.linkReferences,
-            metadata: c.metadata ? JSON.parse(c.metadata) : null
+            compiler: metadata.compiler,
+            settings: metadata.settings,
+            sourceName: a.id,
+            contractName: 'SandstormArbitrageExecutor',
+            deployedBytecodeImmutableReferences: a.deployedBytecode.immutableReferences,
+            deployedBytecodeLinkReferences: a.deployedBytecode.linkReferences,
+            metadata
           }, null, 2));
           NODE
       - uses: actions/upload-artifact@v4
