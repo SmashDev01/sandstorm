@@ -215,8 +215,8 @@ mod tests {
     #[test]
     fn standard_keys_are_sorted_and_restrict_fee_tiers() {
         let key = standard_pool_key(&address(2), &address(1), 500).unwrap();
-        assert_eq!(key.currency0, address(1));
-        assert_eq!(key.currency1, address(2));
+        assert_eq!(key.currency0, normalize_address(&address(1)).unwrap());
+        assert_eq!(key.currency1, normalize_address(&address(2)).unwrap());
         assert_eq!(key.tick_spacing, 10);
         assert!(standard_pool_key(&address(1), &address(2), 250).is_none());
         assert!(standard_pool_key(&address(1), &address(1), 500).is_none());
