@@ -50,7 +50,7 @@ const TOKEN0_SELECTOR: &str = "0dfe1681";
 const TOKEN1_SELECTOR: &str = "d21220a7";
 const DECIMALS_SELECTOR: &str = "313ce567";
 /// Sepolia Uniswap V2 Router02 deployment used for exact getAmountsOut quotes.
-pub const UNISWAP_V2_ROUTER: &str = "0xee567fe1712faf6149d80d1ae6934e354124cfe3";
+pub const UNISWAP_V2_ROUTER: &str = "0xee567fe1712faf6149d80da1e6934e354124cfe3";
 const GET_AMOUNTS_OUT_SELECTOR: &str = "1f00ca74";
 
 /// Encodes Router02.getAmountsOut(amountIn, [tokenIn, tokenOut]).
@@ -196,10 +196,19 @@ mod tests {
         decode_decimals, decode_pair_address, decode_reserves, decode_token_address,
         decode_v2_get_amounts_out, encode_decimals, encode_get_pair, encode_get_reserves,
         encode_token0, encode_token1, encode_v2_get_amounts_out, eth_call_request, orient_reserves,
+        UNISWAP_V2_ROUTER,
     };
 
     fn address(value: u8) -> String {
         format!("0x{:040x}", value)
+    }
+
+    #[test]
+    fn uses_official_sepolia_uniswap_v2_router_address() {
+        assert_eq!(
+            UNISWAP_V2_ROUTER,
+            "0xee567fe1712faf6149d80da1e6934e354124cfe3"
+        );
     }
 
     #[test]
