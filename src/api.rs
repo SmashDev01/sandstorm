@@ -1976,8 +1976,8 @@ async fn executor_dry_run(
         ));
     }
     // Evaluate both executor-supported cross-venue directions over every
-    // supported V3 fee tier. Select the highest live final WETH output rather
-    // than hard-coding V2->V3 at fee 500. All calls are eth_call only.
+    // supported V3 fee tier, then screen all 16 V3-to-V3 fee combinations.
+    // Select the highest live final WETH output. All preflight calls are eth_call.
     let fee_tiers = [100_u32, 500, 3000, 10000];
     let mut best: Option<(u128, crate::executor::ExecutorRoute, u32, u32, u128)> = None;
 
@@ -1986,25 +1986,50 @@ async fn executor_dry_run(
             &mut socket,
             9810,
             "eth_call",
-            serde_json::json!([{"to":V2_ROUTER,"data":v2_to_usdc_data}, "latest"]),
-        ).await {
-            if let Some(v2_intermediate) = decode_v2_get_amounts_out(raw.as_str().unwrap_or("")) {
+            serde_json::json!([{ "to": V2_ROUTER, "data": v2_to_usdc_data }, "latest"]),
+        )
+        .await
+        {
+            if let Some(v2_intermediate) =
+                decode_v2_get_amounts_out(raw.as_str().unwrap_or(""))
+            {
                 for (index, fee) in fee_tiers.iter().copied().enumerate() {
                     let Some(quote_data) = encode_quote_exact_input(
                         &[USDC.to_owned(), WETH.to_owned()],
                         &[fee],
                         &v2_intermediate.to_string(),
-                    ) else { continue; };
+                    ) else {
+                        continue;
+                    };
                     let Ok(raw) = rpc(
                         &mut socket,
                         9811 + index as u64,
                         "eth_call",
-                        serde_json::json!([{"to":UNISWAP_V3_QUOTER_V2,"data":quote_data}, "latest"]),
-                    ).await else { continue; };
-                    let Some((returned, _)) = decode_quote_exact_input(raw.as_str().unwrap_or("")) else { continue; };
-                    let Ok(returned) = returned.parse::<u128>() else { continue; };
+                        serde_json::json!([
+                            { "to": UNISWAP_V3_QUOTER_V2, "data": quote_data },
+                            "latest"
+                        ]),
+                    )
+                    .await
+                    else {
+                        continue;
+                    };
+                    let Some((returned, _)) =
+                        decode_quote_exact_input(raw.as_str().unwrap_or(""))
+                    else {
+                        continue;
+                    };
+                    let Ok(returned) = returned.parse::<u128>() else {
+                        continue;
+                    };
                     if best.as_ref().is_none_or(|candidate| returned > candidate.0) {
-                        best = Some((returned, crate::executor::ExecutorRoute::V2ThenV3, fee, 0, v2_intermediate));
+                        best = Some((
+                            returned,
+                            crate::executor::ExecutorRoute::V2ThenV3,
+                            fee,
+                            0,
+                            v2_intermediate,
+                        ));
                     }
                 }
             }
@@ -2017,68 +2042,132 @@ async fn executor_dry_run(
             &[WETH.to_owned(), USDC.to_owned()],
             &[fee],
             &amount_in.to_string(),
-        ) else { continue; };
+        ) else {
+            continue;
+        };
         let Ok(raw) = rpc(
             &mut socket,
             9820 + index as u64,
             "eth_call",
-            serde_json::json!([{"to":UNISWAP_V3_QUOTER_V2,"data":quote_data}, "latest"]),
-        ).await else { continue; };
-        let Some((intermediate, _)) = decode_quote_exact_input(raw.as_str().unwrap_or("")) else { continue; };
-        let Ok(intermediate) = intermediate.parse::<u128>() else { continue; };
-        let Some(v2_data) = encode_v2_get_amounts_out(intermediate, USDC, WETH) else { continue; };
+            serde_json::json!([
+                { "to": UNISWAP_V3_QUOTER_V2, "data": quote_data },
+                "latest"
+            ]),
+        )
+        .await
+        else {
+            continue;
+        };
+        let Some((intermediate, _)) = decode_quote_exact_input(raw.as_str().unwrap_or(""))
+        else {
+            continue;
+        };
+        let Ok(intermediate) = intermediate.parse::<u128>() else {
+            continue;
+        };
+        let Some(v2_data) = encode_v2_get_amounts_out(intermediate, USDC, WETH) else {
+            continue;
+        };
         let Ok(v2_raw) = rpc(
             &mut socket,
             9830 + index as u64,
             "eth_call",
-            serde_json::json!([{"to":V2_ROUTER,"data":v2_data}, "latest"]),
-        ).await else { continue; };
-        let Some(returned) = decode_v2_get_amounts_out(v2_raw.as_str().unwrap_or("")) else { continue; };
+            serde_json::json!([{ "to": V2_ROUTER, "data": v2_data }, "latest"]),
+        )
+        .await
+        else {
+            continue;
+        };
+        let Some(returned) = decode_v2_get_amounts_out(v2_raw.as_str().unwrap_or("")) else {
+            continue;
+        };
         if best.as_ref().is_none_or(|candidate| returned > candidate.0) {
-            best = Some((returned, crate::executor::ExecutorRoute::V3ThenV2, fee, 0, intermediate));
+            best = Some((
+                returned,
+                crate::executor::ExecutorRoute::V3ThenV2,
+                fee,
+                0,
+                intermediate,
+            ));
         }
     }
 
-    // Also screen all 16 V3-to-V3 fee-tier combinations. The deployed
-    // executor has a dedicated typed route for two V3 swaps on the same router.
+    // V3-to-V3 uses the same approved router interface with independent fee tiers.
     for (first_index, first_fee) in fee_tiers.iter().copied().enumerate() {
         let Some(first_quote_data) = encode_quote_exact_input(
             &[WETH.to_owned(), USDC.to_owned()],
             &[first_fee],
             &amount_in.to_string(),
-        ) else { continue; };
+        ) else {
+            continue;
+        };
         let Ok(first_raw) = rpc(
             &mut socket,
             9840 + first_index as u64,
             "eth_call",
-            serde_json::json!([{"to":UNISWAP_V3_QUOTER_V2,"data":first_quote_data}, "latest"]),
-        ).await else { continue; };
-        let Some((intermediate, _)) = decode_quote_exact_input(first_raw.as_str().unwrap_or("")) else { continue; };
-        let Ok(intermediate) = intermediate.parse::<u128>() else { continue; };
+            serde_json::json!([
+                { "to": UNISWAP_V3_QUOTER_V2, "data": first_quote_data },
+                "latest"
+            ]),
+        )
+        .await
+        else {
+            continue;
+        };
+        let Some((intermediate, _)) =
+            decode_quote_exact_input(first_raw.as_str().unwrap_or(""))
+        else {
+            continue;
+        };
+        let Ok(intermediate) = intermediate.parse::<u128>() else {
+            continue;
+        };
 
         for (second_index, second_fee) in fee_tiers.iter().copied().enumerate() {
             let Some(second_quote_data) = encode_quote_exact_input(
                 &[USDC.to_owned(), WETH.to_owned()],
                 &[second_fee],
                 &intermediate.to_string(),
-            ) else { continue; };
+            ) else {
+                continue;
+            };
             let Ok(second_raw) = rpc(
                 &mut socket,
                 9850 + (first_index * fee_tiers.len() + second_index) as u64,
                 "eth_call",
-                serde_json::json!([{"to":UNISWAP_V3_QUOTER_V2,"data":second_quote_data}, "latest"]),
-            ).await else { continue; };
-            let Some((returned, _)) = decode_quote_exact_input(second_raw.as_str().unwrap_or("")) else { continue; };
-            let Ok(returned) = returned.parse::<u128>() else { continue; };
+                serde_json::json!([
+                    { "to": UNISWAP_V3_QUOTER_V2, "data": second_quote_data },
+                    "latest"
+                ]),
+            )
+            .await
+            else {
+                continue;
+            };
+            let Some((returned, _)) =
+                decode_quote_exact_input(second_raw.as_str().unwrap_or(""))
+            else {
+                continue;
+            };
+            let Ok(returned) = returned.parse::<u128>() else {
+                continue;
+            };
             if best.as_ref().is_none_or(|candidate| returned > candidate.0) {
-                best = Some((returned, crate::executor::ExecutorRoute::V3ThenV3, first_fee, second_fee, intermediate));
+                best = Some((
+                    returned,
+                    crate::executor::ExecutorRoute::V3ThenV3,
+                    first_fee,
+                    second_fee,
+                    intermediate,
+                ));
             }
         }
     }
 
     let (final_out, route, v3_fee, v3_fee_second, intermediate_out) = best.ok_or((
         StatusCode::UNPROCESSABLE_ENTITY,
-        "No executable cross-venue route produced valid live quotes; no execution attempted.".to_owned(),
+        "No executable cross-venue route produced valid live quotes; no execution attempted."
+            .to_owned(),
     ))?;
     let required_out = amount_in.checked_add(min_profit).ok_or((
         StatusCode::BAD_REQUEST,
@@ -2100,7 +2189,8 @@ async fn executor_dry_run(
     }
 
     // Apply a 0.5% quote buffer to each leg while preserving nonzero bounds.
-    let safe_min_intermediate = (intermediate_out.saturating_mul(9950) / 10000).max(min_intermediate);
+    let safe_min_intermediate =
+        (intermediate_out.saturating_mul(9950) / 10000).max(min_intermediate);
     let safe_min_final = (final_out.saturating_mul(9950) / 10000).max(min_final);
     let data = crate::executor::encode_executor_calldata(
         route,
@@ -2192,7 +2282,14 @@ async fn executor_dry_run(
             "Safety-margin calculation overflow".to_owned(),
         ))?;
     Ok(Json(ExecutorDryRunResponse {
-        chain_id, block_number, executor: EXECUTOR, route: match route { crate::executor::ExecutorRoute::V2ThenV3 => "v2_then_v3", crate::executor::ExecutorRoute::V3ThenV2 => "v3_then_v2", crate::executor::ExecutorRoute::V3ThenV3 => "v3_then_v3" },
+        chain_id,
+        block_number,
+        executor: EXECUTOR,
+        route: match route {
+            crate::executor::ExecutorRoute::V2ThenV3 => "v2_then_v3",
+            crate::executor::ExecutorRoute::V3ThenV2 => "v3_then_v2",
+            crate::executor::ExecutorRoute::V3ThenV3 => "v3_then_v3",
+        },
         amount_in: amount_in.to_string(), simulated_amount_out: amount_out.to_string(),
         simulated_profit: profit.to_string(), gas_estimate: gas.to_string(),
         gas_price_wei: gas_price.to_string(), rpc_gas_price_wei: rpc_gas_price.to_string(),
