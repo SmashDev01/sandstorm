@@ -79,11 +79,10 @@ jobs:
           expected=$(printf '%s' "$EXPECTED_OWNER" | tr '[:upper:]' '[:lower:]')
           echo "Owner read-back: $owner"
           test "$owner" = "$expected"
-          if ! approved=$(cast call "$EXECUTOR" "approvedV3Router(address)(bool)" "$V3_ROUTER" --rpc-url "$RPC_URL" 2>&1); then
-            echo "Router approval read failed: $approved"
-            exit 1
-          fi
-          approved=$(printf '%s' "$approved" | tr '[:upper:]' '[:lower:]')
-          echo "Candidate V3 router approved: $approved"
-          test "$approved" = "false"
+          selector=$(cast sig "approvedV3Router(address)")
+          router_arg=$(printf '%064s' "${V3_ROUTER#0x}" | tr ' ' '0')
+          raw=$(cast call "$EXECUTOR" "${selector}${router_arg}" --rpc-url "$RPC_URL")
+          raw=$(printf '%s' "$raw" | tr '[:upper:]' '[:lower:]')
+          echo "Candidate V3 router raw approval read-back: $raw"
+          test "$raw" = "0x0000000000000000000000000000000000000000000000000000000000000000"
           echo "Read-only verification passed; no transactions were sent."
