@@ -1657,17 +1657,40 @@ struct ExecutorDryRunResponse {
     note: &'static str,
 }
 
-async fn executor_dry_run_diagnostics() -> Result<Json<ExecutorDryRunResponse>, (StatusCode, String)>
-{
-    // Reuse the exact read-only simulation with the documented conservative defaults.
-    // This GET endpoint never signs or broadcasts a transaction.
-    executor_dry_run(Json(ExecutorDryRunRequest {
+async fn executor_dry_run_diagnostics() -> Json<serde_json::Value> {
+    // This GET endpoint is read-only and always returns HTTP 200 so monitoring
+    // clients can inspect structured failure details even when an RPC call fails.
+    // The POST execution/simulation endpoint retains its normal HTTP error codes.
+    match executor_dry_run(Json(ExecutorDryRunRequest {
         amount_in: dry_run_amount_in(),
         min_intermediate_out: dry_run_min_intermediate(),
         min_final_out: dry_run_min_final(),
         min_profit: dry_run_min_profit(),
     }))
     .await
+    {
+        Ok(Json(result)) => Json(serde_json::json!({
+            "ok": true,
+            "status": 200,
+            "simulation_only": true,
+            "broadcast": false,
+            "result": result
+        })),
+        Err((status, message)) => {
+            tracing::warn!(
+                http_status = status.as_u16(),
+                error = %message,
+                "Executor dry-run diagnostics failed"
+            );
+            Json(serde_json::json!({
+                "ok": false,
+                "status": status.as_u16(),
+                "simulation_only": true,
+                "broadcast": false,
+                "error": message
+            }))
+        }
+    }
 }
 
 async fn executor_dry_run(
