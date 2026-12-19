@@ -1384,6 +1384,8 @@ struct ExecutorCalldataRequest {
     token_in: String,
     intermediate_token: String,
     v3_fee: u32,
+    #[serde(default)]
+    v3_fee_second: u32,
     amount_in: String,
     min_intermediate_out: String,
     min_final_out: String,
@@ -1415,10 +1417,11 @@ async fn executor_calldata(
     let route = match request.route.as_str() {
         "v2_then_v3" => crate::executor::ExecutorRoute::V2ThenV3,
         "v3_then_v2" => crate::executor::ExecutorRoute::V3ThenV2,
+        "v3_then_v3" => crate::executor::ExecutorRoute::V3ThenV3,
         _ => {
             return Err((
                 StatusCode::BAD_REQUEST,
-                "route must be v2_then_v3 or v3_then_v2".to_owned(),
+                "route must be v2_then_v3, v3_then_v2, or v3_then_v3".to_owned(),
             ))
         }
     };
@@ -1446,6 +1449,7 @@ async fn executor_calldata(
         &request.token_in,
         &request.intermediate_token,
         request.v3_fee,
+        request.v3_fee_second,
         amount_in,
         min_intermediate_out,
         min_final_out,
