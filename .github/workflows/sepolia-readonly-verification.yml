@@ -50,7 +50,7 @@ jobs:
         env:
           RPC_URL: https://ethereum-sepolia-rpc.publicnode.com
           EXECUTOR: "0x7d59AEC53fF3e5B90712d0E24E85a56256BdCafA"
-          EXPECTED_OWNER: "0xd809ee732545992AcFBcfE1EC9bE371caD1d98E"
+          EXPECTED_OWNER: "0xd809ee732545992acfbcfe1ec9be371cad1d98e3"
           V3_ROUTER: "0x3bfa4769fb09eefc5a80d6e87c3b9c650f7ae48"
         run: |
           set -euo pipefail
