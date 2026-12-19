@@ -3518,7 +3518,6 @@ async fn multi_market_arbitrage_diagnostics(
 
     // V3 snapshots do not persist ERC-20 decimals. Fetch them directly from
     // token contracts with read-only eth_call before sizing any V3-only pair.
-    let mut decimals_lookup_failures = 0usize;
     if !v3_only_candidates.is_empty() {
         if let Ok(endpoint) = crate::network::websocket_url_env() {
             if let Ok((mut socket, _)) = connect_async(&endpoint).await {
@@ -3530,7 +3529,6 @@ async fn multi_market_arbitrage_diagnostics(
                         &mut socket, 15001 + index as u64 * 2, token_b, &encode_decimals()
                     ).await.ok().and_then(|raw| decode_decimals(&raw));
                     let (Some(decimals_a), Some(decimals_b)) = (decimals_a, decimals_b) else {
-                        decimals_lookup_failures += 1;
                         skipped.push(serde_json::json!({
                             "token_in": token_a, "token_out": token_b,
                             "reason": "V3-only pair skipped because on-chain ERC-20 decimals could not be verified"
@@ -3547,7 +3545,6 @@ async fn multi_market_arbitrage_diagnostics(
                     markets.entry(key.clone()).or_insert((token_a.clone(), token_b.clone(), decimals_a));
                 }
             } else {
-                decimals_lookup_failures = v3_only_candidates.len();
                 for (_, (token_a, token_b, _)) in &v3_only_candidates {
                     skipped.push(serde_json::json!({
                         "token_in": token_a, "token_out": token_b,
@@ -3638,6 +3635,7 @@ async fn multi_market_arbitrage_diagnostics(
         "read_only": true,
         "evaluated_market_count": evaluated.len(),
         "max_markets_per_request": MAX_MARKETS,
+        "v3_only_candidate_count": v3_only_candidates.len(),
         "markets": evaluated,
         "skipped_markets": skipped,
         "limitations": "Input sizes are 0.001, 0.01 and 0.1 whole units of token_in, derived from verified V2 token decimals. Markets without verified decimals, fresh reserves, or at least one fresh V3 pool are skipped. Quote gas is not executor gas; profitability after gas remains unknown until the read-only executor eth_estimateGas dry-run is performed. No transaction is signed or sent."
