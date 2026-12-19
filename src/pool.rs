@@ -51,7 +51,7 @@ const TOKEN1_SELECTOR: &str = "d21220a7";
 const DECIMALS_SELECTOR: &str = "313ce567";
 /// Sepolia Uniswap V2 Router02 deployment used for exact getAmountsOut quotes.
 pub const UNISWAP_V2_ROUTER: &str = "0xee567fe1712faf6149d80da1e6934e354124cfe3";
-const GET_AMOUNTS_OUT_SELECTOR: &str = "1f00ca74";
+const GET_AMOUNTS_OUT_SELECTOR: &str = "d06ca61f";
 
 /// Encodes Router02.getAmountsOut(amountIn, [tokenIn, tokenOut]).
 pub fn encode_v2_get_amounts_out(
@@ -209,6 +209,13 @@ mod tests {
             UNISWAP_V2_ROUTER,
             "0xee567fe1712faf6149d80da1e6934e354124cfe3"
         );
+    }
+
+    #[test]
+    fn encodes_router_get_amounts_out_selector() {
+        let calldata = encode_v2_get_amounts_out(123, &address(1), &address(2)).unwrap();
+        assert_eq!(&calldata[..10], "0xd06ca61f");
+        assert_eq!(calldata.len(), 2 + 8 + 64 * 5);
     }
 
     #[test]
