@@ -4067,9 +4067,11 @@ pub async fn record_v3_pool(state: &AppState, pool: V3PoolSnapshot) {
     // A V3 pool is uniquely identified by its on-chain address, not by the
     // pending transaction that caused discovery. Refresh the existing snapshot
     // instead of retaining duplicate entries from repeated observations.
-    if let Some(existing) = snapshot.v3_pools.iter_mut().find(|item| {
-        item.pool_address.eq_ignore_ascii_case(&pool.pool_address)
-    }) {
+    if let Some(existing) = snapshot
+        .v3_pools
+        .iter_mut()
+        .find(|item| item.pool_address.eq_ignore_ascii_case(&pool.pool_address))
+    {
         *existing = pool;
         return;
     }
