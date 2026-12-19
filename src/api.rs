@@ -1771,7 +1771,7 @@ async fn executor_dry_run(
     let mut storage_key = String::from("0x");
     for byte in slot_hash { use std::fmt::Write as _; write!(&mut storage_key, "{byte:02x}").ok(); }
     let balance_value = format!("0x{:064x}", 10_000_000_000_000_000_u128);
-    let overrides = serde_json::json!({WETH: {"stateDiff": {storage_key: balance_value}}});
+    let overrides = serde_json::json!({(WETH): {"stateDiff": {(storage_key): balance_value}}});
     let tx = serde_json::json!({"from":OWNER,"to":EXECUTOR,"data":data,"value":"0x0"});
     let call = rpc(&mut socket, 9805, "eth_call", serde_json::json!([tx, "latest", overrides])).await?;
     let output = call.as_str().ok_or((StatusCode::BAD_GATEWAY, "Executor dry-run returned non-hex data".to_owned()))?;
