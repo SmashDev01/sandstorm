@@ -227,6 +227,7 @@ pub fn app(state: AppState) -> Router {
         )
         .route("/api/executor/calldata", post(executor_calldata))
         .route("/api/gas/estimate", post(estimate_transaction_gas))
+        .route("/api/executor/dry-run", post(executor_dry_run))
         .fallback_service(
             ServeDir::new("dashboard")
                 .append_index_html_on_directories(true)
@@ -1605,6 +1606,209 @@ async fn estimate_transaction_gas(
             _ => {}
         }
     }
+}
+
+
+#[derive(Deserialize)]
+struct ExecutorDryRunRequest {
+    #[serde(default = "dry_run_amount_in")]
+    amount_in: String,
+    #[serde(default = "dry_run_min_intermediate")]
+    min_intermediate_out: String,
+    #[serde(default = "dry_run_min_final")]
+    min_final_out: String,
+    #[serde(default = "dry_run_min_profit")]
+    min_profit: String,
+}
+
+fn dry_run_amount_in() -> String { "1000000000000000".to_owned() }
+fn dry_run_min_intermediate() -> String { "48000000".to_owned() }
+fn dry_run_min_final() -> String { "1004000000000000".to_owned() }
+fn dry_run_min_profit() -> String { "1000000000".to_owned() }
+
+#[derive(Serialize)]
+struct ExecutorDryRunResponse {
+    chain_id: u64,
+    block_number: String,
+    executor: &'static str,
+    route: &'static str,
+    amount_in: String,
+    simulated_amount_out: String,
+    simulated_profit: String,
+    gas_estimate: String,
+    gas_price_wei: String,
+    estimated_gas_cost_wei: String,
+    required_profit_with_20pct_margin: String,
+    passes_gas_safety_check: bool,
+    simulation_only: bool,
+    broadcast: bool,
+    note: &'static str,
+}
+
+async fn executor_dry_run(
+    Json(request): Json<ExecutorDryRunRequest>,
+) -> Result<Json<ExecutorDryRunResponse>, (StatusCode, String)> {
+    const EXECUTOR: &str = "0x7F00A771EBa409457940D1e9aecf2e14D4261C61";
+    const OWNER: &str = "0xD809Ee732545992AcFBcfE1EC9bE371caD1d98E3";
+    const WETH: &str = "0xfff9976782d46cc05630d1f6ebab18b2324d6b14";
+    const USDC: &str = "0x1c7d4b196cb0c7b01d743fbc6116a902379c7238";
+    const V2_ROUTER: &str = "0xeE567Fe1712Faf6149d80dA1E6934E354124CfE3";
+    const V3_ROUTER: &str = "0x3bFA4769FB09eefC5a80d6E87c3B9C650f7Ae48E";
+    let parse = |value: &str, field: &str| -> Result<u128, (StatusCode, String)> {
+        let n = value.parse::<u128>().map_err(|_| (
+            StatusCode::BAD_REQUEST, format!("{field} must be a uint128 integer string")
+        ))?;
+        if n == 0 { return Err((StatusCode::BAD_REQUEST, format!("{field} must be greater than zero"))); }
+        Ok(n)
+    };
+    let amount_in = parse(&request.amount_in, "amount_in")?;
+    let min_intermediate = parse(&request.min_intermediate_out, "min_intermediate_out")?;
+    let min_final = parse(&request.min_final_out, "min_final_out")?;
+    let min_profit = parse(&request.min_profit, "min_profit")?;
+    if amount_in > 10_000_000_000_000_000 {
+        return Err((StatusCode::BAD_REQUEST, "amount_in is capped at 0.01 WETH for this testnet dry-run".to_owned()));
+    }
+
+    let endpoint = crate::network::websocket_url_env().ok()
+        .filter(|value| !value.trim().is_empty())
+        .ok_or((StatusCode::SERVICE_UNAVAILABLE, "SEPOLIA_WS_URL is not configured".to_owned()))?;
+    let (mut socket, _) = connect_async(&endpoint).await.map_err(|error| (
+        StatusCode::BAD_GATEWAY, format!("RPC WebSocket connection failed: {error}")
+    ))?;
+
+    async fn rpc<S>(
+        socket: &mut WebSocketStream<S>,
+        id: u64,
+        method: &str,
+        params: serde_json::Value,
+    ) -> Result<serde_json::Value, (StatusCode, String)>
+    where S: AsyncRead + AsyncWrite + Unpin {
+        socket.send(Message::Text(serde_json::json!({
+            "jsonrpc":"2.0", "id":id, "method":method, "params":params
+        }).to_string().into())).await.map_err(|e| (
+            StatusCode::BAD_GATEWAY, format!("{method} send failed: {e}")
+        ))?;
+        loop {
+            let msg = socket.next().await.ok_or((
+                StatusCode::BAD_GATEWAY, format!("RPC closed during {method}")
+            ))?.map_err(|e| (StatusCode::BAD_GATEWAY, format!("{method} receive failed: {e}")))?;
+            match msg {
+                Message::Text(text) => {
+                    let value: serde_json::Value = serde_json::from_str(&text).map_err(|e| (
+                        StatusCode::BAD_GATEWAY, format!("Invalid {method} JSON: {e}")
+                    ))?;
+                    if value.get("id").and_then(serde_json::Value::as_u64) != Some(id) { continue; }
+                    if let Some(error) = value.get("error") {
+                        return Err((StatusCode::UNPROCESSABLE_ENTITY, format!("{method} RPC error: {error}")));
+                    }
+                    return value.get("result").cloned().ok_or((
+                        StatusCode::BAD_GATEWAY, format!("{method} response omitted result")
+                    ));
+                }
+                Message::Ping(payload) => socket.send(Message::Pong(payload)).await.map_err(|e| (
+                    StatusCode::BAD_GATEWAY, format!("RPC pong failed: {e}")
+                ))?,
+                Message::Close(_) => return Err((StatusCode::BAD_GATEWAY, format!("RPC closed during {method}"))),
+                _ => {}
+            }
+        }
+    }
+
+    let chain = rpc(&mut socket, 9800, "eth_chainId", serde_json::json!([])).await?;
+    let chain_raw = chain.as_str().unwrap_or("0x0");
+    let chain_id = u64::from_str_radix(chain_raw.strip_prefix("0x").unwrap_or(chain_raw), 16)
+        .map_err(|_| (StatusCode::BAD_GATEWAY, "Invalid chain ID response".to_owned()))?;
+    if chain_id != 11155111 {
+        return Err((StatusCode::PRECONDITION_FAILED, format!("Dry-run is Sepolia-only; RPC chain ID is {chain_id}")));
+    }
+
+    let code = rpc(&mut socket, 9801, "eth_getCode", serde_json::json!([EXECUTOR, "latest"])).await?;
+    if code.as_str().is_none_or(|v| v.len() <= 2 || !v.starts_with("0x")) {
+        return Err((StatusCode::PRECONDITION_FAILED, "Configured executor has no deployed bytecode".to_owned()));
+    }
+
+    // Confirm executor owner and both router allowlist entries before simulating.
+    for (id, selector, expected, label) in [
+        (9802_u64, "0x8da5cb5b", OWNER, "owner"),
+        (9803_u64, "0x88c6e485", V2_ROUTER, "V2 router approval"),
+        (9804_u64, "0xf9890cf6", V3_ROUTER, "V3 router approval"),
+    ] {
+        let result = rpc(&mut socket, id, "eth_call", serde_json::json!([
+            {"to":EXECUTOR,"data":selector}, "latest"
+        ])).await?;
+        let raw = result.as_str().unwrap_or("");
+        if raw.len() < 66 || !raw[raw.len()-40..].eq_ignore_ascii_case(&expected[2..]) {
+            return Err((StatusCode::PRECONDITION_FAILED, format!("Executor {label} check failed; refusing dry-run")));
+        }
+        if label != "owner" && !raw.ends_with("0000000000000000000000000000000000000001") {
+            return Err((StatusCode::PRECONDITION_FAILED, format!("Executor {label} is not enabled; refusing dry-run")));
+        }
+    }
+
+    let data = crate::executor::encode_executor_calldata(
+        crate::executor::ExecutorRoute::V2ThenV3, V2_ROUTER, V3_ROUTER,
+        WETH, USDC, 500, amount_in, min_intermediate, min_final, min_profit, 9_999_999_999
+    ).ok_or((StatusCode::BAD_REQUEST, "Could not encode fixed V2-to-V3 executor call".to_owned()))?;
+
+    // WETH balance mapping slot 3. State override exists only inside these RPC calls.
+    let mut mapping_input = [0_u8; 64];
+    let address_bytes = &WETH.as_bytes()[2..];
+    for i in 0..20 {
+        let hi = u8::from_str_radix(std::str::from_utf8(&address_bytes[i*2..i*2+1]).unwrap_or("0"), 16).unwrap_or(0);
+        let lo = u8::from_str_radix(std::str::from_utf8(&address_bytes[i*2+1..i*2+2]).unwrap_or("0"), 16).unwrap_or(0);
+        mapping_input[12+i] = (hi << 4) | lo;
+    }
+    mapping_input[63] = 3;
+    let mut hasher = tiny_keccak::Keccak::v256();
+    use tiny_keccak::Hasher;
+    hasher.update(&mapping_input);
+    let mut slot_hash = [0_u8; 32];
+    hasher.finalize(&mut slot_hash);
+    let mut storage_key = String::from("0x");
+    for byte in slot_hash { use std::fmt::Write as _; write!(&mut storage_key, "{byte:02x}").ok(); }
+    let balance_value = format!("0x{:064x}", 10_000_000_000_000_000_u128);
+    let overrides = serde_json::json!({WETH: {"stateDiff": {storage_key: balance_value}}});
+    let tx = serde_json::json!({"from":OWNER,"to":EXECUTOR,"data":data,"value":"0x0"});
+    let call = rpc(&mut socket, 9805, "eth_call", serde_json::json!([tx, "latest", overrides])).await?;
+    let output = call.as_str().ok_or((StatusCode::BAD_GATEWAY, "Executor dry-run returned non-hex data".to_owned()))?;
+    if output.len() < 130 || !output.starts_with("0x") {
+        return Err((StatusCode::BAD_GATEWAY, "Executor dry-run returned malformed result data".to_owned()));
+    }
+    let amount_out = u128::from_str_radix(&output[2..66], 16).map_err(|_| (
+        StatusCode::BAD_GATEWAY, "Could not decode simulated amountOut".to_owned()
+    ))?;
+    let profit = u128::from_str_radix(&output[66..130], 16).map_err(|_| (
+        StatusCode::BAD_GATEWAY, "Could not decode simulated profit".to_owned()
+    ))?;
+
+    let gas_raw = rpc(&mut socket, 9806, "eth_estimateGas", serde_json::json!([tx, "latest", overrides])).await?;
+    let gas_hex = gas_raw.as_str().unwrap_or("0x0");
+    let gas = u128::from_str_radix(gas_hex.strip_prefix("0x").unwrap_or(gas_hex), 16).map_err(|_| (
+        StatusCode::BAD_GATEWAY, "Invalid eth_estimateGas quantity".to_owned()
+    ))?;
+    let price_raw = rpc(&mut socket, 9807, "eth_gasPrice", serde_json::json!([])).await?;
+    let price_hex = price_raw.as_str().unwrap_or("0x0");
+    let gas_price = u128::from_str_radix(price_hex.strip_prefix("0x").unwrap_or(price_hex), 16).map_err(|_| (
+        StatusCode::BAD_GATEWAY, "Invalid eth_gasPrice quantity".to_owned()
+    ))?;
+    let block = rpc(&mut socket, 9808, "eth_blockNumber", serde_json::json!([])).await?;
+    let block_number = block.as_str().unwrap_or("unknown").to_owned();
+    let gas_cost = gas.checked_mul(gas_price).ok_or((
+        StatusCode::BAD_GATEWAY, "Gas cost overflow".to_owned()
+    ))?;
+    let required = gas_cost.checked_mul(120).and_then(|v| v.checked_div(100)).ok_or((
+        StatusCode::BAD_GATEWAY, "Safety-margin calculation overflow".to_owned()
+    ))?;
+    Ok(Json(ExecutorDryRunResponse {
+        chain_id, block_number, executor: EXECUTOR, route: "v2_then_v3",
+        amount_in: amount_in.to_string(), simulated_amount_out: amount_out.to_string(),
+        simulated_profit: profit.to_string(), gas_estimate: gas.to_string(),
+        gas_price_wei: gas_price.to_string(), estimated_gas_cost_wei: gas_cost.to_string(),
+        required_profit_with_20pct_margin: required.to_string(),
+        passes_gas_safety_check: profit > required,
+        simulation_only: true, broadcast: false,
+        note: "Read-only Sepolia eth_call and eth_estimateGas using a temporary WETH balance override. The override is not written on-chain. No signing or broadcast occurs. A passing dry-run is not a guarantee of execution or profitability after state changes."
+    }))
 }
 
 #[derive(Deserialize)]
