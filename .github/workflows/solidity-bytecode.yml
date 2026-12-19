@@ -31,8 +31,8 @@ jobs:
           const fs = require('fs');
           const p = 'out/SandstormArbitrageExecutor.sol/SandstormArbitrageExecutor.json';
           const a = JSON.parse(fs.readFileSync(p, 'utf8'));
-          if (!a.deployedBytecode || !a.bytecode) throw new Error('Unexpected Foundry artifact shape');
-          const metadata = JSON.parse(a.metadata);
+          if (!a.deployedBytecode?.object || !a.bytecode?.object) throw new Error('Missing bytecode in Foundry artifact');
+          const metadata = typeof a.metadata === 'string' ? JSON.parse(a.metadata) : a.metadata;
           fs.writeFileSync('verification/deployed-runtime.hex', '0x' + a.deployedBytecode.object + '\n');
           fs.writeFileSync('verification/creation-bytecode.hex', '0x' + a.bytecode.object + '\n');
           fs.writeFileSync('verification/compiler-metadata.json', JSON.stringify({
