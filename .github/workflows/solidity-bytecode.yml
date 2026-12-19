@@ -33,8 +33,9 @@ jobs:
           const a = JSON.parse(fs.readFileSync(p, 'utf8'));
           if (!a.deployedBytecode?.object || !a.bytecode?.object) throw new Error('Missing bytecode in Foundry artifact');
           const metadata = typeof a.metadata === 'string' ? JSON.parse(a.metadata) : a.metadata;
-          fs.writeFileSync('verification/deployed-runtime.hex', '0x' + a.deployedBytecode.object + '\n');
-          fs.writeFileSync('verification/creation-bytecode.hex', '0x' + a.bytecode.object + '\n');
+          const normalizeHex = (value) => '0x' + value.replace(/^0x/i, '').replace(/\s+/g, '') + '\n';
+          fs.writeFileSync('verification/deployed-runtime.hex', normalizeHex(a.deployedBytecode.object));
+          fs.writeFileSync('verification/creation-bytecode.hex', normalizeHex(a.bytecode.object));
           fs.writeFileSync('verification/compiler-metadata.json', JSON.stringify({
             compiler: metadata.compiler,
             settings: metadata.settings,
