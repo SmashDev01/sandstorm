@@ -1920,17 +1920,21 @@ async fn executor_dry_run(
         ]),
     )
     .await
-    .map_err(|(status, message)| (
-        status,
-        format!("WETH balance override probe failed: {message}"),
-    ))?;
+    .map_err(|(status, message)| {
+        (
+            status,
+            format!("WETH balance override probe failed: {message}"),
+        )
+    })?;
     let overridden_balance_hex = overridden_balance_raw.as_str().unwrap_or("0x");
-    let overridden_balance = u128::from_str_radix(
-        overridden_balance_hex.strip_prefix("0x").unwrap_or("0"), 16
-    ).map_err(|_| (
+    let overridden_balance =
+        u128::from_str_radix(overridden_balance_hex.strip_prefix("0x").unwrap_or("0"), 16)
+            .map_err(|_| {
+                (
         StatusCode::BAD_GATEWAY,
         format!("WETH balance override probe returned invalid data: {overridden_balance_hex}"),
-    ))?;
+    )
+            })?;
     if overridden_balance < amount_in {
         return Err((
             StatusCode::PRECONDITION_FAILED,
