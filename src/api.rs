@@ -1884,7 +1884,8 @@ async fn executor_dry_run(
     )
     .await?;
     let owner_raw = owner_result.as_str().unwrap_or("");
-    if owner_raw.len() < 66 || !owner_raw[owner_raw.len() - 40..].eq_ignore_ascii_case(&OWNER[2..]) {
+    if owner_raw.len() < 66 || !owner_raw[owner_raw.len() - 40..].eq_ignore_ascii_case(&OWNER[2..])
+    {
         return Err((
             StatusCode::PRECONDITION_FAILED,
             "Executor owner does not match the configured owner; refusing dry-run".to_owned(),
@@ -1916,12 +1917,20 @@ async fn executor_dry_run(
     // eth_call state override and are never written on-chain.
     let mapping_storage_key = |address: &str, slot: u8| -> Result<String, (StatusCode, String)> {
         if address.len() != 42 || !address.starts_with("0x") {
-            return Err((StatusCode::BAD_REQUEST, format!("Invalid mapping address: {address}")));
+            return Err((
+                StatusCode::BAD_REQUEST,
+                format!("Invalid mapping address: {address}"),
+            ));
         }
         let mut input = [0_u8; 64];
         for i in 0..20 {
-            input[12 + i] = u8::from_str_radix(&address[2 + i * 2..4 + i * 2], 16)
-                .map_err(|_| (StatusCode::BAD_REQUEST, format!("Invalid mapping address: {address}")))?;
+            input[12 + i] =
+                u8::from_str_radix(&address[2 + i * 2..4 + i * 2], 16).map_err(|_| {
+                    (
+                        StatusCode::BAD_REQUEST,
+                        format!("Invalid mapping address: {address}"),
+                    )
+                })?;
         }
         input[63] = slot;
         let mut hasher = tiny_keccak::Keccak::v256();
