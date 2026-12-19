@@ -35,7 +35,7 @@ jobs:
             settings: {
               optimizer: { enabled: true, runs: 200 },
               viaIR: true,
-              outputSelection: { '*': { '*': ['abi', 'evm.bytecode.object', 'evm.deployedBytecode.object'] } }
+              outputSelection: { '*': { '*': ['abi', 'evm.bytecode.object'] } }
             }
           };
           const output = JSON.parse(solc.compile(JSON.stringify(input)));
