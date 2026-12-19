@@ -1773,7 +1773,7 @@ async fn executor_dry_run(
     let balance_value = format!("0x{:064x}", 10_000_000_000_000_000_u128);
     let overrides = serde_json::json!({(WETH): {"stateDiff": {(storage_key): balance_value}}});
     let tx = serde_json::json!({"from":OWNER,"to":EXECUTOR,"data":data,"value":"0x0"});
-    let call = rpc(&mut socket, 9805, "eth_call", serde_json::json!([tx, "latest", overrides])).await?;
+    let call = rpc(&mut socket, 9805, "eth_call", serde_json::json!([tx.clone(), "latest", overrides.clone()])).await?;
     let output = call.as_str().ok_or((StatusCode::BAD_GATEWAY, "Executor dry-run returned non-hex data".to_owned()))?;
     if output.len() < 130 || !output.starts_with("0x") {
         return Err((StatusCode::BAD_GATEWAY, "Executor dry-run returned malformed result data".to_owned()));
