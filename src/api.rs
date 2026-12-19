@@ -1831,10 +1831,12 @@ async fn executor_dry_run(
             ]),
         )
         .await
-        .map_err(|(status, message)| (
-            status,
-            format!("Executor {label} preflight eth_call failed: {message}"),
-        ))?;
+        .map_err(|(status, message)| {
+            (
+                status,
+                format!("Executor {label} preflight eth_call failed: {message}"),
+            )
+        })?;
         let raw = result.as_str().unwrap_or("");
         if raw.len() < 66 {
             return Err((
