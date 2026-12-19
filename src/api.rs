@@ -3465,92 +3465,20 @@ async fn simulate_cross_venue_arbitrage(
 
     const GAS_PRICE_FLOOR_WEI: u128 = 1_000_000_000;
     let rpc_gas_price = rpc_gas_price(&mut socket, 9000).await.ok();
-    // Match the executor dry-run guardrail: tiny Sepolia eth_gasPrice values
-    // are not accepted as a profitability basis. Preserve raw RPC price for diagnostics.
+    // Preserve raw/effective fee diagnostics, but do not derive transaction
+    // profitability from QuoterV2 gas. That is quote-call gas, not executor gas.
     let gas_price = rpc_gas_price.map(|price| price.max(GAS_PRICE_FLOOR_WEI));
     let gas_price_floor_applied = rpc_gas_price.map(|price| price < GAS_PRICE_FLOOR_WEI);
-    const WETH: &str = "0xfff9976782d46cc05630d1f6ebab18b2324d6b14";
-    for (index, cycle) in cycles.iter_mut().enumerate() {
-        let Some(gross_profit) = cycle
-            .gross_profit
-            .as_deref()
-            .and_then(|v| v.parse::<i128>().ok())
-        else {
-            continue;
-        };
-        let Some(v3_gas) = cycle
-            .v3_gas_estimate
-            .as_deref()
-            .and_then(|v| v.parse::<u128>().ok())
-        else {
-            cycle.gas_conversion_error = Some("V3 gas estimate unavailable".to_owned());
-            continue;
-        };
-        let Some(price) = gas_price else {
-            cycle.gas_conversion_error = Some("Network gas price unavailable".to_owned());
-            continue;
-        };
-        let overhead = if cycle.route.contains("uniswap_v2") {
-            150_000_u128
-        } else {
-            100_000_u128
-        };
-        let Some(gas_units) = v3_gas.checked_add(overhead) else {
-            cycle.gas_conversion_error = Some("Gas estimate overflow".to_owned());
-            continue;
-        };
-        let Some(raw_gas_cost) = gas_units.checked_mul(price) else {
-            cycle.gas_conversion_error = Some("Gas-cost arithmetic overflow".to_owned());
-            continue;
-        };
-        let Some(padded_gas_wei) = raw_gas_cost
-            .checked_mul(12_000)
-            .and_then(|v| v.checked_add(9_999))
-            .map(|v| v / 10_000)
-        else {
-            cycle.gas_conversion_error = Some("Padded gas-cost arithmetic overflow".to_owned());
-            continue;
-        };
-        let gas_cost_token = if request.token_in.eq_ignore_ascii_case(WETH) {
-            Some(padded_gas_wei)
-        } else {
-            let conversion_path = vec![WETH.to_owned(), request.token_in.clone()];
-            let mut converted = None;
-            for fee in [500_u32, 3000, 100, 10000] {
-                if let Ok((amount, _)) = quote_v3_exact_input_rpc(
-                    &mut socket,
-                    9100 + index as u64 + u64::from(fee),
-                    &conversion_path,
-                    fee,
-                    padded_gas_wei,
-                )
-                .await
-                {
-                    converted = Some(amount);
-                    break;
-                }
-            }
-            converted
-        };
-        cycle.estimated_gas_units = Some(gas_units.to_string());
-        cycle.gas_cost_eth_wei = Some(padded_gas_wei.to_string());
-        if let Some(cost) = gas_cost_token {
-            cycle.gas_cost_start_token = Some(cost.to_string());
-            let net = if gross_profit >= 0 {
-                (gross_profit as u128)
-                    .checked_sub(cost)
-                    .map(|v| v.to_string())
-                    .unwrap_or_else(|| format!("-{}", cost - gross_profit as u128))
-            } else {
-                format!("-{}", gross_profit.unsigned_abs().saturating_add(cost))
-            };
-            cycle.profitable_after_gas =
-                Some(net.parse::<i128>().ok().is_some_and(|value| value > 0));
-            cycle.net_profit_start_token = Some(net);
-        } else {
-            cycle.gas_conversion_error =
-                Some("Could not quote WETH gas cost into the starting token".to_owned());
-        }
+    for cycle in cycles.iter_mut() {
+        cycle.estimated_gas_units = None;
+        cycle.gas_cost_eth_wei = None;
+        cycle.gas_cost_start_token = None;
+        cycle.net_profit_start_token = None;
+        cycle.profitable_after_gas = None;
+        cycle.gas_conversion_error = Some(
+            "Not calculated: QuoterV2 gas is not full executor transaction gas. Use the read-only executor dry-run for an exact route simulation."
+                .to_owned(),
+        );
     }
 
     let best_gross_return_index = cycles
@@ -3581,9 +3509,9 @@ async fn simulate_cross_venue_arbitrage(
         rpc_gas_price_wei: rpc_gas_price.map(|price| price.to_string()),
         gas_price_floor_applied,
         gas_margin_bps: 2000,
-        gas_model: "heuristic: QuoterV2 gas estimate + fixed route overhead + 20% margin; effective gas price is max(eth_gasPrice, 1 gwei); not exact router eth_estimateGas",
-        model: "two_leg_v2_v3_and_v3_v3_round_trip_net_estimate",
-        limitations: "Read-only spot quotes use Uniswap V3 QuoterV2 and exact Uniswap V2 Router02 getAmountsOut eth_call results. V2 reserve snapshots are used only to identify and age-check the pair; the V2 quote itself is obtained from the router. The legacy v2_fee_bps_assumption response field is retained for compatibility and does not affect this exact router quote. Gas is a heuristic: QuoterV2 gas estimates plus fixed route overhead (150,000 gas for V2/V3; 100,000 for V3/V3), priced using max(eth_gasPrice, 1 gwei) with a 20% margin. The 1 gwei floor is a conservative screening guardrail, not a live fee oracle or a claim about Sepolia/mainnet pricing. This is NOT an eth_estimateGas result from executable router calldata; actual transaction gas may differ materially. V2 reserve age is reported; V3 quotes are fetched at evaluation time. Excludes block-ordering changes, token taxes, MEV competition, and execution risk. No transaction is signed or sent.",
+        gas_model: "quote_only: QuoterV2 gas is informational and is not used to calculate transaction gas cost or after-gas profitability; use executor eth_estimateGas dry-run",
+        model: "two_leg_v2_v3_and_v3_v3_round_trip_quote_screen",
+        limitations: "Read-only spot quotes use Uniswap V3 QuoterV2 and exact Uniswap V2 Router02 getAmountsOut eth_call results. V2 reserve snapshots are used only to identify and age-check the pair; the V2 quote itself is obtained from the router. The legacy v2_fee_bps_assumption response field is retained for compatibility and does not affect this exact router quote. QuoterV2 gas is reported only as quote-call diagnostic data and is deliberately NOT converted into transaction gas cost or after-gas profitability. Full executor transaction gas must be measured by the read-only executor eth_estimateGas dry-run. The 1 gwei floor is retained only as a fee diagnostic guardrail, not a live fee oracle or a claim about Sepolia/mainnet pricing. V2 reserve age is reported; V3 quotes are fetched at evaluation time. Excludes block-ordering changes, token taxes, MEV competition, and execution risk. No transaction is signed or sent.",
     }))
 }
 
