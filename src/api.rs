@@ -3109,35 +3109,83 @@ const DIAGNOSTIC_MARKET_PAIR: (&str, &str) = (
 );
 
 fn proactive_market_pairs(snapshot: &DashboardSnapshot) -> Vec<(String, String)> {
+    fn insert_pair(
+        pairs: &mut std::collections::BTreeMap<(String, String), (String, String)>,
+        token_a: &str,
+        token_b: &str,
+    ) {
+        let token_a = token_a.trim();
+        let token_b = token_b.trim();
+        if token_a.len() != 42
+            || token_b.len() != 42
+            || !token_a.starts_with("0x")
+            || !token_b.starts_with("0x")
+            || token_a.eq_ignore_ascii_case(token_b)
+        {
+            return;
+        }
+        let a = token_a.to_ascii_lowercase();
+        let b = token_b.to_ascii_lowercase();
+        let key = if a <= b { (a, b) } else { (b, a) };
+        pairs
+            .entry(key)
+            .or_insert_with(|| (token_a.to_owned(), token_b.to_owned()));
+    }
+
     let mut pairs = std::collections::BTreeMap::<(String, String), (String, String)>::new();
     let (anchor_a, anchor_b) = DIAGNOSTIC_MARKET_PAIR;
     pairs.insert(
         (anchor_a.to_ascii_lowercase(), anchor_b.to_ascii_lowercase()),
         (anchor_a.to_owned(), anchor_b.to_owned()),
     );
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
 
-    // Candidates are already bounded by record_opportunity; iterate newest first
-    // and stop once the per-cycle pair budget is reached.
-    for candidate in &snapshot.opportunity_candidates {
-        let Some(decoded) = candidate.decoded_swap.as_ref() else {
+    // Seed the bounded scan from recent pools already observed on either venue.
+    // This lets the scanner discover the missing counterpart venue even when no
+    // recent pending-swap candidate has mentioned that token pair.
+    for pool in snapshot.pools.iter().rev() {
+        if now.saturating_sub(pool.observed_at_unix_secs) > MAX_POOL_RESERVE_AGE_SECS {
             continue;
-        };
-        for hop in decoded.token_path.windows(2) {
-            if hop.len() != 2 || hop[0].eq_ignore_ascii_case(&hop[1]) {
+        }
+        insert_pair(&mut pairs, &pool.token0, &pool.token1);
+        if pairs.len() >= PROACTIVE_MARKET_PAIR_LIMIT {
+            break;
+        }
+    }
+    if pairs.len() < PROACTIVE_MARKET_PAIR_LIMIT {
+        for pool in snapshot.v3_pools.iter().rev() {
+            if now.saturating_sub(pool.observed_at_unix_secs) > MAX_POOL_RESERVE_AGE_SECS {
                 continue;
             }
-            let a = hop[0].to_ascii_lowercase();
-            let b = hop[1].to_ascii_lowercase();
-            let key = if a <= b { (a, b) } else { (b, a) };
-            pairs
-                .entry(key)
-                .or_insert_with(|| (hop[0].clone(), hop[1].clone()));
+            insert_pair(&mut pairs, &pool.token0, &pool.token1);
             if pairs.len() >= PROACTIVE_MARKET_PAIR_LIMIT {
                 break;
             }
         }
-        if pairs.len() >= PROACTIVE_MARKET_PAIR_LIMIT {
-            break;
+    }
+
+    // Candidates are already bounded by record_opportunity; iterate newest first
+    // and stop once the per-cycle pair budget is reached.
+    if pairs.len() < PROACTIVE_MARKET_PAIR_LIMIT {
+        for candidate in &snapshot.opportunity_candidates {
+            let Some(decoded) = candidate.decoded_swap.as_ref() else {
+                continue;
+            };
+            for hop in decoded.token_path.windows(2) {
+                if hop.len() != 2 {
+                    continue;
+                }
+                insert_pair(&mut pairs, &hop[0], &hop[1]);
+                if pairs.len() >= PROACTIVE_MARKET_PAIR_LIMIT {
+                    break;
+                }
+            }
+            if pairs.len() >= PROACTIVE_MARKET_PAIR_LIMIT {
+                break;
+            }
         }
     }
 
@@ -4316,6 +4364,62 @@ mod tests {
             dashboard: Arc::new(RwLock::new(DashboardSnapshot::default())),
             history: None,
         }
+    }
+
+    #[test]
+    fn proactive_market_pairs_includes_recent_v2_and_v3_pool_pairs() {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
+        let token_a = "0x0000000000000000000000000000000000000001";
+        let token_b = "0x0000000000000000000000000000000000000002";
+        let token_c = "0x0000000000000000000000000000000000000003";
+        let token_d = "0x0000000000000000000000000000000000000004";
+        let snapshot = DashboardSnapshot {
+            pools: vec![PoolSnapshot {
+                transaction_hash: "test".to_owned(),
+                venue: "Uniswap V2".to_owned(),
+                factory_address: "0x0000000000000000000000000000000000000010".to_owned(),
+                token_in: token_a.to_owned(),
+                token_out: token_b.to_owned(),
+                pair_address: "0x0000000000000000000000000000000000000020".to_owned(),
+                token0: token_a.to_owned(),
+                token0_decimals: Some(18),
+                token1_decimals: Some(6),
+                reserve0: "1000".to_owned(),
+                reserve1: "2000".to_owned(),
+                reserve_timestamp: 1,
+                observed_at_unix_secs: now,
+            }],
+            v3_pools: vec![V3PoolSnapshot {
+                transaction_hash: "test".to_owned(),
+                token_in: token_c.to_owned(),
+                token_out: token_d.to_owned(),
+                pool_address: "0x0000000000000000000000000000000000000030".to_owned(),
+                token0: token_c.to_owned(),
+                token1: token_d.to_owned(),
+                token0_decimals: Some(18),
+                token1_decimals: Some(18),
+                fee_tier: 500,
+                sqrt_price_x96: "1".to_owned(),
+                tick: 0,
+                liquidity: "1000".to_owned(),
+                observed_at_unix_secs: now,
+            }],
+            ..DashboardSnapshot::default()
+        };
+
+        let pairs = proactive_market_pairs(&snapshot);
+        assert!(pairs.iter().any(|(a, b)| {
+            (a.eq_ignore_ascii_case(token_a) && b.eq_ignore_ascii_case(token_b))
+                || (a.eq_ignore_ascii_case(token_b) && b.eq_ignore_ascii_case(token_a))
+        }));
+        assert!(pairs.iter().any(|(a, b)| {
+            (a.eq_ignore_ascii_case(token_c) && b.eq_ignore_ascii_case(token_d))
+                || (a.eq_ignore_ascii_case(token_d) && b.eq_ignore_ascii_case(token_c))
+        }));
+        assert!(pairs.len() <= PROACTIVE_MARKET_PAIR_LIMIT);
     }
 
     #[tokio::test]
