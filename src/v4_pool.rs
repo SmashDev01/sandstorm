@@ -54,14 +54,21 @@ fn selector(signature: &str) -> String {
 }
 
 fn hex_prefix(bytes: &[u8], count: usize) -> String {
-    bytes.iter().take(count).map(|byte| format!("{byte:02x}")).collect()
+    bytes
+        .iter()
+        .take(count)
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 fn signed_int24_word(value: i32) -> Option<String> {
     if !(-8_388_608..=8_388_607).contains(&value) {
         return None;
     }
-    Some(format!("{:064x}", value as i64 as u64 | if value < 0 { u64::MAX << 32 } else { 0 }))
+    Some(format!(
+        "{:064x}",
+        value as i64 as u64 | if value < 0 { u64::MAX << 32 } else { 0 }
+    ))
 }
 
 /// Build a canonical hookless PoolKey for one of the standard Uniswap fee tiers.
@@ -112,7 +119,11 @@ pub fn encode_get_slot0(pool_id: &str) -> Option<String> {
         return None;
     }
     // getSlot0(bytes32)
-    Some(format!("{}{}", selector("getSlot0(bytes32)"), raw.to_ascii_lowercase()))
+    Some(format!(
+        "{}{}",
+        selector("getSlot0(bytes32)"),
+        raw.to_ascii_lowercase()
+    ))
 }
 
 pub fn encode_get_liquidity(pool_id: &str) -> Option<String> {
@@ -121,7 +132,11 @@ pub fn encode_get_liquidity(pool_id: &str) -> Option<String> {
         return None;
     }
     // getLiquidity(bytes32)
-    Some(format!("{}{}", selector("getLiquidity(bytes32)"), raw.to_ascii_lowercase()))
+    Some(format!(
+        "{}{}",
+        selector("getLiquidity(bytes32)"),
+        raw.to_ascii_lowercase()
+    ))
 }
 
 /// Decode StateView.getSlot0: uint160, int24, uint24, uint24.
@@ -160,7 +175,8 @@ pub fn encode_quote_exact_input_single(
     if amount_in == 0 {
         return None;
     }
-    let signature = "quoteExactInputSingle(((address,address,uint24,int24,address),bool,uint128,bytes))";
+    let signature =
+        "quoteExactInputSingle(((address,address,uint24,int24,address),bool,uint128,bytes))";
     let mut data = selector(signature);
     // The sole function argument is a dynamic tuple because hookData is bytes.
     data.push_str(&format!("{:064x}", 32));
@@ -219,8 +235,12 @@ mod tests {
     #[test]
     fn state_view_calls_use_expected_selectors() {
         let id = format!("0x{}", "11".repeat(32));
-        assert!(encode_get_slot0(&id).unwrap().starts_with(&selector("getSlot0(bytes32)")));
-        assert!(encode_get_liquidity(&id).unwrap().starts_with(&selector("getLiquidity(bytes32)")));
+        assert!(encode_get_slot0(&id)
+            .unwrap()
+            .starts_with(&selector("getSlot0(bytes32)")));
+        assert!(encode_get_liquidity(&id)
+            .unwrap()
+            .starts_with(&selector("getLiquidity(bytes32)")));
     }
 
     #[test]
