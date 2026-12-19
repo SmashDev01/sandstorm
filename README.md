@@ -82,7 +82,7 @@ The Railway service currently has no attached volume. Its container filesystem i
 ## Unsigned executor calldata builder (not an execution service)
 
 - `POST /api/executor/contract-status` — read-only Ethereum-Sepolia `eth_getCode` check for a supplied executor address. Reports whether bytecode exists and its byte length; it does not prove source identity, ownership, router approvals, funding, or safety.
-- `POST /api/executor/calldata` — ABI-encodes an unsigned call to the owner-controlled executor for either `v2_then_v3` or `v3_then_v2`. Supply the deployed contract address, approved router addresses, token pair, V3 fee tier, raw integer input/minimum amounts, minimum profit, and deadline as strings where applicable.
+- `POST /api/executor/calldata` — ABI-encodes an unsigned call to the owner-controlled executor for `v2_then_v3`, `v3_then_v2`, or `v3_then_v3`. Supply the deployed contract address, approved router addresses, token pair, V3 fee tier, raw integer input/minimum amounts, minimum profit, and deadline as strings where applicable.
 - The response contains Ethereum Sepolia `chain_id`, `to`, `data`, and `value: 0x0`. The endpoint never signs or submits a transaction.
 - For `v3_then_v2`, the encoder orders router arguments to match the Solidity function's V3-first signature.
 - This endpoint does not confirm that the contract is deployed, the router addresses are approved, the executor has token balance, the allowances are available, or that the route is currently profitable. Minimum outputs must come from fresh, route-specific quotes. Simulate the exact transaction with the intended sender before any signing.
@@ -111,7 +111,7 @@ The example addresses and calldata are placeholders, not a runnable swap. A succ
 
 ## Atomic executor contract (Sepolia test deployment)
 
-`contracts/SandstormArbitrageExecutor.sol` contains an owner-controlled, pre-funded two-venue executor for V2→V3 and V3→V2 routes. It:
+`contracts/SandstormArbitrageExecutor.sol` contains an owner-controlled, pre-funded two-venue executor for V2→V3, V3→V2, and V3→V3 routes. It:
 - only calls router addresses explicitly approved by the owner;
 - uses fixed, typed V2 `swapExactTokensForTokens` and V3 `exactInputSingle` interfaces (no arbitrary call target or calldata);
 - enforces per-leg minimum outputs, a deadline, and a minimum final profit in the starting token;
@@ -119,3 +119,6 @@ The example addresses and calldata are placeholders, not a runnable swap. A succ
 - allows only the owner to execute routes or withdraw tokens.
 
 The executor has been deployed to Ethereum Sepolia at `0x7F00A771EBa409457940D1e9aecf2e14D4261C61`. Its V2 and V3 router allowlists have been approved on Sepolia. It has **not** been funded or independently audited, and no live trade has been executed. Solidity CI compiles it with pinned solc 0.8.24 (optimizer + viaIR), runs local mock-router tests for both directions and rollback, and runs Ethereum mainnet-fork integration tests against the canonical Uniswap V2/V3 routers. The fork tests exercise both route directions with a deliberately unprofitable minimum-profit threshold and verify that the executor reverts through its loss/profit safety guards. This confirms router-call compatibility and loss rejection for those test inputs; it does **not** prove a profitable route exists, establish execution reliability under changing market conditions, or replace an independent security audit. Before deployment, independently verify every router and token address, review token compatibility (fee-on-transfer/rebasing tokens are unsupported), obtain an audit, and run a controlled deployment rehearsal. Do not fund or approve routers until those checks are complete. No private key is stored by Sandstorm.
+
+
+The V3→V3 route is a source-level upgrade and requires a newly deployed executor; the existing Sepolia contract does not gain this function automatically. It uses two independently owner-approved V3 routers and separate fee tiers. Do not use the new route against the existing deployed contract until a new contract is compiled, reviewed, deployed, and its address/configuration verified.
