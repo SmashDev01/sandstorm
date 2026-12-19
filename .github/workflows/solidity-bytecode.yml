@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 jobs:
-  compile:
+  compile-and-check-sepolia:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -33,8 +33,9 @@ jobs:
           const a = JSON.parse(fs.readFileSync(p, 'utf8'));
           if (!a.deployedBytecode?.object || !a.bytecode?.object) throw new Error('Missing bytecode in Foundry artifact');
           const metadata = typeof a.metadata === 'string' ? JSON.parse(a.metadata) : a.metadata;
-          fs.writeFileSync('verification/deployed-runtime.hex', '0x' + a.deployedBytecode.object + '\n');
-          fs.writeFileSync('verification/creation-bytecode.hex', '0x' + a.bytecode.object + '\n');
+          const normalize = value => value.startsWith('0x') ? value : '0x' + value;
+          fs.writeFileSync('verification/deployed-runtime.hex', normalize(a.deployedBytecode.object) + '\n');
+          fs.writeFileSync('verification/creation-bytecode.hex', normalize(a.bytecode.object) + '\n');
           fs.writeFileSync('verification/compiler-metadata.json', JSON.stringify({
             compiler: metadata.compiler,
             settings: metadata.settings,
@@ -45,8 +46,52 @@ jobs:
             metadata
           }, null, 2));
           NODE
+      - name: Compare deployed Sepolia runtime and read contract state
+        env:
+          SEPOLIA_RPC_URL: https://ethereum-sepolia-rpc.publicnode.com
+          CONTRACT: 0x7d59AEC53fF3e5B90712d0E24E85a56256BdCafA
+          EXPECTED_OWNER: 0xd809ee732545992AcFBcfE1EC9bE371caD1d98E
+          UNISWAP_V3_ROUTER: 0x3bFA4769FB09eefC5A80d6E87c3B9C650f7Ae48
+        run: |
+          set -euo pipefail
+          cast code "$CONTRACT" --rpc-url "$SEPOLIA_RPC_URL" > verification/onchain-runtime.hex
+          python3 - <<'PY'
+          from pathlib import Path
+          def read_hex(path):
+              value = Path(path).read_text().strip().lower()
+              if not value.startswith("0x"):
+                  value = "0x" + value
+              return bytes.fromhex(value[2:])
+          def executable_part(code):
+              if len(code) < 2:
+                  raise SystemExit("Runtime bytecode is unexpectedly short")
+              metadata_len = int.from_bytes(code[-2:], "big")
+              total = metadata_len + 2
+              if total > len(code):
+                  raise SystemExit("Invalid Solidity metadata trailer")
+              return code[:-total], code[-total:]
+          expected = read_hex("verification/deployed-runtime.hex")
+          actual = read_hex("verification/onchain-runtime.hex")
+          exp_exec, exp_meta = executable_part(expected)
+          act_exec, act_meta = executable_part(actual)
+          print(f"Build runtime bytes: {len(expected)}")
+          print(f"On-chain runtime bytes: {len(actual)}")
+          print(f"Exact bytecode match: {expected == actual}")
+          print(f"Executable code match (metadata excluded): {exp_exec == act_exec}")
+          print(f"Build metadata trailer matches: {exp_meta == act_meta}")
+          if exp_exec != act_exec:
+              raise SystemExit("FAIL: deployed executable bytecode differs from the pinned build")
+          if expected != actual:
+              print("NOTE: executable code matches, but Solidity metadata differs.")
+          PY
+          OWNER=$(cast call "$CONTRACT" "owner()(address)" --rpc-url "$SEPOLIA_RPC_URL")
+          echo "On-chain owner: $OWNER"
+          test "$(echo "$OWNER" | tr '[:upper:]' '[:lower:]')" = "$(echo "$EXPECTED_OWNER" | tr '[:upper:]' '[:lower:]')"
+          ROUTER_ALLOWED=$(cast call "$CONTRACT" "approvedV3Router(address)(bool)" "$UNISWAP_V3_ROUTER" --rpc-url "$SEPOLIA_RPC_URL")
+          echo "Uniswap Sepolia V3 router currently approved: $ROUTER_ALLOWED"
+          echo "No router approvals will be submitted by this workflow."
       - uses: actions/upload-artifact@v4
         with:
-          name: sandstorm-solidity-bytecode-ef817223
+          name: sandstorm-solidity-bytecode-onchain-check
           path: verification/
           if-no-files-found: error
