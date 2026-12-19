@@ -9,8 +9,6 @@ pub const UNISWAP_V4_POOL_MANAGER: &str = "0xE03A1074c86CFeDd5C142C4F04F1a1536e2
 pub const UNISWAP_V4_STATE_VIEW: &str = "0xe1dd9c3fa50edb962e442f60dfbc432e24537e4c";
 pub const UNISWAP_V4_QUOTER: &str = "0x68aFa8b853cAa7a2D40B0F6AEE5C4DbC147C8244";
 const ZERO_HOOKS: &str = "0x0000000000000000000000000000000000000000";
-const GET_SLOT0_SELECTOR: &str = "0x";
-const GET_LIQUIDITY_SELECTOR: &str = "0x";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct V4PoolKey {
@@ -132,15 +130,15 @@ pub fn decode_slot0(result: &str) -> Option<(String, i32, u32, u32)> {
     if raw.len() != 256 || !raw.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return None;
     }
-    let sqrt_price = u128::from_str_radix(&raw[24..64], 16).ok()?.to_string();
-    let tick_raw = u32::from_str_radix(&raw[120..128], 16).ok()?;
+    let sqrt_price = format!("0x{}", &raw[24..64].to_ascii_lowercase());
+    let tick_raw = u32::from_str_radix(&raw[122..128], 16).ok()?;
     let tick = if tick_raw & 0x0080_0000 != 0 {
         (tick_raw | 0xff00_0000) as i32
     } else {
         tick_raw as i32
     };
-    let protocol_fee = u32::from_str_radix(&raw[192..256], 16).ok()?;
-    let lp_fee = u32::from_str_radix(&raw[192 + 64..256 + 64], 16).ok()?;
+    let protocol_fee = u32::from_str_radix(&raw[186..192], 16).ok()?;
+    let lp_fee = u32::from_str_radix(&raw[250..256], 16).ok()?;
     Some((sqrt_price, tick, protocol_fee, lp_fee))
 }
 
@@ -159,7 +157,7 @@ pub fn encode_quote_exact_input_single(
     zero_for_one: bool,
     amount_in: u128,
 ) -> Option<String> {
-    if amount_in == 0 || amount_in > u128::MAX {
+    if amount_in == 0 {
         return None;
     }
     let signature = "quoteExactInputSingle(((address,address,uint24,int24,address),bool,uint128,bytes))";
