@@ -3421,6 +3421,8 @@ async fn multi_market_arbitrage_diagnostics(
     let snapshot = state.dashboard.read().await;
     let mut markets = std::collections::BTreeMap::<(String, String), (String, String, u8)>::new();
     let mut skipped = Vec::<serde_json::Value>::new();
+
+    // First seed markets from fresh V2 pools with verified token decimals.
     for pool in &snapshot.pools {
         if now.saturating_sub(pool.observed_at_unix_secs) > MAX_POOL_AGE_SECS {
             continue;
@@ -3471,7 +3473,121 @@ async fn multi_market_arbitrage_diagnostics(
             .entry(key)
             .or_insert((token_in.to_owned(), token_out.to_owned(), decimals_in));
     }
+
+    // Also discover V3-only markets. The previous evaluator seeded its market
+    // list exclusively from V2 snapshots, which silently excluded every pair
+    // that had two fresh V3 pools but no V2 pool, despite the quote engine
+    // already supporting V3-to-V3 round trips.
+    let mut v3_pairs = std::collections::BTreeMap::<
+        (String, String),
+        (String, String, std::collections::BTreeSet<String>),
+    >::new();
+    for pool in &snapshot.v3_pools {
+        if now.saturating_sub(pool.observed_at_unix_secs) > MAX_POOL_AGE_SECS
+            || !pool.liquidity.parse::<u128>().is_ok_and(|value| value > 0)
+        {
+            continue;
+        }
+        let token0 = pool.token0.trim();
+        let token1 = pool.token1.trim();
+        if token0.len() != 42
+            || token1.len() != 42
+            || !token0.starts_with("0x")
+            || !token1.starts_with("0x")
+            || token0.eq_ignore_ascii_case(token1)
+        {
+            continue;
+        }
+        let a = token0.to_ascii_lowercase();
+        let b = token1.to_ascii_lowercase();
+        let key = if a <= b { (a, b) } else { (b, a) };
+        let entry = v3_pairs.entry(key).or_insert_with(|| {
+            (
+                if token0.to_ascii_lowercase() <= token1.to_ascii_lowercase() {
+                    token0.to_owned()
+                } else {
+                    token1.to_owned()
+                },
+                if token0.to_ascii_lowercase() <= token1.to_ascii_lowercase() {
+                    token1.to_owned()
+                } else {
+                    token0.to_owned()
+                },
+                std::collections::BTreeSet::new(),
+            )
+        });
+        entry.2.insert(pool.pool_address.to_ascii_lowercase());
+    }
+
+    let v3_only_candidates = v3_pairs
+        .into_iter()
+        .filter(|(key, (_, _, pool_addresses))| {
+            pool_addresses.len() >= 2 && !markets.contains_key(key)
+        })
+        .collect::<Vec<_>>();
     drop(snapshot);
+
+    // V3 snapshots do not persist ERC-20 decimals. Fetch them directly from
+    // token contracts with read-only eth_call before sizing any V3-only pair.
+    if !v3_only_candidates.is_empty() {
+        if let Ok(endpoint) = crate::network::websocket_url_env() {
+            if let Ok((mut socket, _)) = connect_async(&endpoint).await {
+                for (index, (key, (token_a, token_b, _))) in v3_only_candidates.iter().enumerate() {
+                    let decimals_a = rpc_eth_call(
+                        &mut socket,
+                        15000 + index as u64 * 2,
+                        token_a,
+                        &encode_decimals(),
+                    )
+                    .await
+                    .ok()
+                    .and_then(|raw| decode_decimals(&raw));
+                    let decimals_b = rpc_eth_call(
+                        &mut socket,
+                        15001 + index as u64 * 2,
+                        token_b,
+                        &encode_decimals(),
+                    )
+                    .await
+                    .ok()
+                    .and_then(|raw| decode_decimals(&raw));
+                    let (Some(decimals_a), Some(decimals_b)) = (decimals_a, decimals_b) else {
+                        skipped.push(serde_json::json!({
+                            "token_in": token_a, "token_out": token_b,
+                            "reason": "V3-only pair skipped because on-chain ERC-20 decimals could not be verified"
+                        }));
+                        continue;
+                    };
+                    if decimals_a > 18 || decimals_b > 18 {
+                        skipped.push(serde_json::json!({
+                            "token_in": token_a, "token_out": token_b,
+                            "reason": "V3-only pair skipped because token decimals exceed supported safe sizing range (0..=18)"
+                        }));
+                        continue;
+                    }
+                    markets.entry(key.clone()).or_insert((
+                        token_a.clone(),
+                        token_b.clone(),
+                        decimals_a,
+                    ));
+                }
+            } else {
+                for (_, (token_a, token_b, _)) in &v3_only_candidates {
+                    skipped.push(serde_json::json!({
+                        "token_in": token_a, "token_out": token_b,
+                        "reason": "V3-only pair skipped because the configured RPC WebSocket is unavailable for decimals verification"
+                    }));
+                }
+            }
+        } else {
+            for (_, (token_a, token_b, _)) in &v3_only_candidates {
+                skipped.push(serde_json::json!({
+                    "token_in": token_a, "token_out": token_b,
+                    "reason": "V3-only pair skipped because no RPC WebSocket is configured for decimals verification"
+                }));
+            }
+        }
+    }
 
     let mut evaluated = Vec::new();
     for ((a, b), (token_in, token_out, decimals)) in markets.into_iter().take(MAX_MARKETS) {
@@ -3544,6 +3660,7 @@ async fn multi_market_arbitrage_diagnostics(
         "read_only": true,
         "evaluated_market_count": evaluated.len(),
         "max_markets_per_request": MAX_MARKETS,
+        "v3_only_candidate_count": v3_only_candidates.len(),
         "markets": evaluated,
         "skipped_markets": skipped,
         "limitations": "Input sizes are 0.001, 0.01 and 0.1 whole units of token_in, derived from verified V2 token decimals. Markets without verified decimals, fresh reserves, or at least one fresh V3 pool are skipped. Quote gas is not executor gas; profitability after gas remains unknown until the read-only executor eth_estimateGas dry-run is performed. No transaction is signed or sent."
