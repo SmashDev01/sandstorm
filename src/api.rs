@@ -1979,7 +1979,7 @@ async fn executor_dry_run(
     // supported V3 fee tier. Select the highest live final WETH output rather
     // than hard-coding V2->V3 at fee 500. All calls are eth_call only.
     let fee_tiers = [100_u32, 500, 3000, 10000];
-    let mut best: Option<(u128, crate::executor::ExecutorRoute, u32, u128)> = None;
+    let mut best: Option<(u128, crate::executor::ExecutorRoute, u32, u32, u128)> = None;
 
     if let Some(v2_to_usdc_data) = encode_v2_get_amounts_out(amount_in, WETH, USDC) {
         if let Ok(raw) = rpc(
@@ -2004,7 +2004,7 @@ async fn executor_dry_run(
                     let Some((returned, _)) = decode_quote_exact_input(raw.as_str().unwrap_or("")) else { continue; };
                     let Ok(returned) = returned.parse::<u128>() else { continue; };
                     if best.as_ref().is_none_or(|candidate| returned > candidate.0) {
-                        best = Some((returned, crate::executor::ExecutorRoute::V2ThenV3, fee, v2_intermediate));
+                        best = Some((returned, crate::executor::ExecutorRoute::V2ThenV3, fee, 0, v2_intermediate));
                     }
                 }
             }
@@ -2035,11 +2035,48 @@ async fn executor_dry_run(
         ).await else { continue; };
         let Some(returned) = decode_v2_get_amounts_out(v2_raw.as_str().unwrap_or("")) else { continue; };
         if best.as_ref().is_none_or(|candidate| returned > candidate.0) {
-            best = Some((returned, crate::executor::ExecutorRoute::V3ThenV2, fee, intermediate));
+            best = Some((returned, crate::executor::ExecutorRoute::V3ThenV2, fee, 0, intermediate));
         }
     }
 
-    let (final_out, route, v3_fee, intermediate_out) = best.ok_or((
+    // Also screen all 16 V3-to-V3 fee-tier combinations. The deployed
+    // executor has a dedicated typed route for two V3 swaps on the same router.
+    for (first_index, first_fee) in fee_tiers.iter().copied().enumerate() {
+        let Some(first_quote_data) = encode_quote_exact_input(
+            &[WETH.to_owned(), USDC.to_owned()],
+            &[first_fee],
+            &amount_in.to_string(),
+        ) else { continue; };
+        let Ok(first_raw) = rpc(
+            &mut socket,
+            9840 + first_index as u64,
+            "eth_call",
+            serde_json::json!([{"to":UNISWAP_V3_QUOTER_V2,"data":first_quote_data}, "latest"]),
+        ).await else { continue; };
+        let Some((intermediate, _)) = decode_quote_exact_input(first_raw.as_str().unwrap_or("")) else { continue; };
+        let Ok(intermediate) = intermediate.parse::<u128>() else { continue; };
+
+        for (second_index, second_fee) in fee_tiers.iter().copied().enumerate() {
+            let Some(second_quote_data) = encode_quote_exact_input(
+                &[USDC.to_owned(), WETH.to_owned()],
+                &[second_fee],
+                &intermediate.to_string(),
+            ) else { continue; };
+            let Ok(second_raw) = rpc(
+                &mut socket,
+                9850 + (first_index * fee_tiers.len() + second_index) as u64,
+                "eth_call",
+                serde_json::json!([{"to":UNISWAP_V3_QUOTER_V2,"data":second_quote_data}, "latest"]),
+            ).await else { continue; };
+            let Some((returned, _)) = decode_quote_exact_input(second_raw.as_str().unwrap_or("")) else { continue; };
+            let Ok(returned) = returned.parse::<u128>() else { continue; };
+            if best.as_ref().is_none_or(|candidate| returned > candidate.0) {
+                best = Some((returned, crate::executor::ExecutorRoute::V3ThenV3, first_fee, second_fee, intermediate));
+            }
+        }
+    }
+
+    let (final_out, route, v3_fee, v3_fee_second, intermediate_out) = best.ok_or((
         StatusCode::UNPROCESSABLE_ENTITY,
         "No executable cross-venue route produced valid live quotes; no execution attempted.".to_owned(),
     ))?;
@@ -2072,7 +2109,7 @@ async fn executor_dry_run(
         WETH,
         USDC,
         v3_fee,
-        0,
+        v3_fee_second,
         amount_in,
         safe_min_intermediate.max(1),
         safe_min_final.max(1),
