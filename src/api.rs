@@ -3150,7 +3150,7 @@ fn proactive_market_pairs(snapshot: &DashboardSnapshot) -> Vec<(String, String)>
         if now.saturating_sub(pool.observed_at_unix_secs) > MAX_POOL_RESERVE_AGE_SECS {
             continue;
         }
-        insert_pair(&mut pairs, &pool.token0, &pool.token1);
+        insert_pair(&mut pairs, &pool.token_in, &pool.token_out);
         if pairs.len() >= PROACTIVE_MARKET_PAIR_LIMIT {
             break;
         }
