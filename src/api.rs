@@ -4593,7 +4593,6 @@ async fn evaluate_v4_cross_venue(
                         amount_in,
                     )
                     .await
-                    .map(|(out, gas)| (out, gas))
                 } else {
                     quote_v4_single(
                         &mut socket,
