@@ -9,6 +9,14 @@ use crate::{
     },
     quote::constant_product_amount_out,
     simulator::{estimate_v2_round_trip, V2RoundTripInput},
+    v4_pool::{
+        decode_liquidity as decode_v4_liquidity, decode_quote as decode_v4_quote,
+        decode_slot0 as decode_v4_slot0, encode_get_liquidity as encode_v4_get_liquidity,
+        encode_get_slot0 as encode_v4_get_slot0,
+        encode_quote_exact_input_single as encode_v4_quote_exact_input_single,
+        pool_id as v4_pool_id, standard_pool_key, V4PoolSnapshot,
+        UNISWAP_V4_QUOTER, UNISWAP_V4_STATE_VIEW,
+    },
     v3_pool::{
         decode_liquidity, decode_pool_address, decode_quote_exact_input, decode_quote_exact_output,
         decode_slot0, encode_get_pool, encode_liquidity, encode_quote_exact_input,
@@ -137,6 +145,7 @@ pub struct DashboardSnapshot {
     pub opportunity_candidates: Vec<OpportunityCandidate>,
     pub pools: Vec<PoolSnapshot>,
     pub v3_pools: Vec<V3PoolSnapshot>,
+    pub v4_pools: Vec<V4PoolSnapshot>,
     pub v2_venue_metrics: Vec<V2VenueMetrics>,
     pub v2_swap_decodes: Vec<V2SwapDecodeMetrics>,
 }
@@ -206,12 +215,15 @@ pub fn app(state: AppState) -> Router {
         .route("/api/history/backtest-v2", post(backtest_history_v2))
         .route("/api/pools", get(pools))
         .route("/api/pools/v3", get(v3_pools))
+        .route("/api/pools/v4", get(v4_pools))
         .route("/api/markets/v3", get(v3_markets))
         .route("/api/markets", get(cross_venue_markets))
         .route("/api/quote", post(quote))
         .route("/api/arbitrage/simulate-v2", post(simulate_v2_round_trip))
         .route("/api/quote/pool", post(quote_from_pool))
         .route("/api/quote/v3", post(quote_v3))
+        .route("/api/quote/v4", post(quote_v4))
+        .route("/api/diagnostics/v4-sepolia", get(v4_sepolia_diagnostics))
         .route("/api/diagnostics/v3-quote", get(v3_quote_diagnostics))
         .route("/api/diagnostics/arbitrage", get(arbitrage_diagnostics))
         .route(
@@ -4239,6 +4251,104 @@ async fn v3_pools(State(state): State<AppState>) -> Json<Vec<V3PoolSnapshot>> {
     Json(state.dashboard.read().await.v3_pools.clone())
 }
 
+
+async fn v4_pools(State(state): State<AppState>) -> Json<Vec<V4PoolSnapshot>> {
+    Json(state.dashboard.read().await.v4_pools.clone())
+}
+
+#[derive(Deserialize)]
+struct V4QuoteRequest {
+    token_in: String,
+    token_out: String,
+    fee: u32,
+    amount_in: String,
+}
+
+async fn quote_v4_single(
+    socket: &mut WebSocketStream<impl AsyncRead + AsyncWrite + Unpin>,
+    token_in: &str,
+    token_out: &str,
+    fee: u32,
+    amount_in: &str,
+    request_id: u64,
+) -> Result<serde_json::Value, String> {
+    let amount = amount_in.parse::<u128>().map_err(|_| "amount_in must be a positive u128 integer string".to_owned())?;
+    if amount == 0 {
+        return Err("amount_in must be greater than zero".to_owned());
+    }
+    let key = standard_pool_key(token_in, token_out, fee)
+        .ok_or_else(|| "Invalid token pair or unsupported standard V4 fee tier".to_owned())?;
+    let id = v4_pool_id(&key).ok_or_else(|| "Could not derive V4 PoolId".to_owned())?;
+    let slot0_raw = rpc_eth_call(socket, request_id, UNISWAP_V4_STATE_VIEW, &encode_v4_get_slot0(&id).ok_or_else(|| "Invalid V4 PoolId".to_owned())?).await?;
+    let liquidity_raw = rpc_eth_call(socket, request_id + 1, UNISWAP_V4_STATE_VIEW, &encode_v4_get_liquidity(&id).ok_or_else(|| "Invalid V4 PoolId".to_owned())?).await?;
+    let (sqrt_price_x96, tick, protocol_fee, lp_fee) = decode_v4_slot0(&slot0_raw)
+        .ok_or_else(|| "StateView returned malformed V4 slot0 data".to_owned())?;
+    let liquidity = decode_v4_liquidity(&liquidity_raw)
+        .ok_or_else(|| "StateView returned malformed V4 liquidity data".to_owned())?;
+    if sqrt_price_x96.trim_start_matches("0x").bytes().all(|b| b == b'0') || liquidity == "0" {
+        return Err("No initialized, active-liquidity V4 pool exists for this standard hookless PoolKey".to_owned());
+    }
+    let zero_for_one = key.currency0.eq_ignore_ascii_case(&token_in.strip_prefix("0x").unwrap_or(token_in).to_ascii_lowercase());
+    let calldata = encode_v4_quote_exact_input_single(&key, zero_for_one, amount)
+        .ok_or_else(|| "Could not encode V4 exact-input quote".to_owned())?;
+    let quote_raw = rpc_eth_call(socket, request_id + 2, UNISWAP_V4_QUOTER, &calldata).await?;
+    let (amount_out, gas_estimate) = decode_v4_quote(&quote_raw)
+        .ok_or_else(|| "V4 Quoter returned malformed quote data".to_owned())?;
+    Ok(serde_json::json!({
+        "pool_id": id,
+        "currency0": key.currency0,
+        "currency1": key.currency1,
+        "fee": fee,
+        "tick_spacing": key.tick_spacing,
+        "hooks": key.hooks,
+        "sqrt_price_x96": sqrt_price_x96,
+        "tick": tick,
+        "protocol_fee": protocol_fee,
+        "lp_fee": lp_fee,
+        "liquidity": liquidity,
+        "amount_in": amount_in,
+        "amount_out": amount_out,
+        "gas_estimate": gas_estimate,
+        "quoter": UNISWAP_V4_QUOTER,
+        "execution": "read_only_eth_call_no_signing_no_submission"
+    }))
+}
+
+async fn quote_v4(
+    Json(request): Json<V4QuoteRequest>,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let endpoint = crate::network::websocket_url_env().map_err(|error| (StatusCode::SERVICE_UNAVAILABLE, error.to_string()))?;
+    let (mut socket, _) = connect_async(&endpoint).await.map_err(|error| (StatusCode::BAD_GATEWAY, format!("RPC WebSocket connection failed: {error}")))?;
+    quote_v4_single(&mut socket, &request.token_in, &request.token_out, request.fee, &request.amount_in, 17000)
+        .await.map(Json)
+        .map_err(|error| (StatusCode::UNPROCESSABLE_ENTITY, error))
+}
+
+async fn v4_sepolia_diagnostics() -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    const WETH: &str = "0xfff9976782d46cc05630d1f6ebab18b2324d6b14";
+    const USDC: &str = "0x1c7d4b196cb0c7b01d743fbc6116a902379c7238";
+    const AMOUNT_IN: &str = "1000000000000000";
+    let endpoint = crate::network::websocket_url_env().map_err(|error| (StatusCode::SERVICE_UNAVAILABLE, error.to_string()))?;
+    let (mut socket, _) = connect_async(&endpoint).await.map_err(|error| (StatusCode::BAD_GATEWAY, format!("RPC WebSocket connection failed: {error}")))?;
+    let mut results = Vec::new();
+    for (index, fee) in [100_u32, 500, 3000, 10000].into_iter().enumerate() {
+        match quote_v4_single(&mut socket, WETH, USDC, fee, AMOUNT_IN, 17100 + index as u64 * 3).await {
+            Ok(result) => results.push(result),
+            Err(error) => results.push(serde_json::json!({"fee": fee, "pool_found_and_quoted": false, "error": error})),
+        }
+    }
+    Ok(Json(serde_json::json!({
+        "chain_id": crate::network::CHAIN_ID,
+        "chain_name": crate::network::CHAIN_NAME,
+        "token_in": WETH,
+        "token_out": USDC,
+        "amount_in": AMOUNT_IN,
+        "amount_in_human": "0.001 Sepolia WETH",
+        "checked_fee_tiers": results,
+        "execution": "read_only_eth_call_no_signing_no_submission"
+    })))
+}
+
 async fn v3_markets(State(state): State<AppState>) -> Json<Vec<V3MarketGroup>> {
     let snapshot = state.dashboard.read().await;
     let mut groups: std::collections::BTreeMap<(String, String), Vec<&V3PoolSnapshot>> =
@@ -4539,6 +4649,26 @@ pub async fn record_v3_pool(state: &AppState, pool: V3PoolSnapshot) {
     }
     snapshot.v3_pools.insert(0, pool);
     snapshot.v3_pools.truncate(50);
+}
+
+pub async fn record_v4_pool(state: &AppState, pool: V4PoolSnapshot) {
+    if let Some(store) = &state.history {
+        if let Ok(store) = store.lock() {
+            if let Err(error) = store.append(
+                "uniswap_v4_pool_snapshot",
+                serde_json::to_value(&pool).unwrap_or_default(),
+            ) {
+                tracing::warn!(error = %error, "could not persist V4 pool history");
+            }
+        }
+    }
+    let mut snapshot = state.dashboard.write().await;
+    if let Some(existing) = snapshot.v4_pools.iter_mut().find(|item| item.pool_id.eq_ignore_ascii_case(&pool.pool_id)) {
+        *existing = pool;
+        return;
+    }
+    snapshot.v4_pools.insert(0, pool);
+    snapshot.v4_pools.truncate(50);
 }
 
 pub async fn record_opportunity(state: &AppState, candidate: OpportunityCandidate) {
