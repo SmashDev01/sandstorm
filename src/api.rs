@@ -3267,6 +3267,72 @@ where
     Ok(count)
 }
 
+async fn discover_v4_pair_on_demand<S>(
+    socket: &mut WebSocketStream<S>,
+    state: &AppState,
+    token_a: &str,
+    token_b: &str,
+) -> Result<usize, String>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    let mut discovered = Vec::new();
+    for (index, fee) in [100_u32, 500, 3000, 10000].into_iter().enumerate() {
+        let Some(key) = standard_pool_key(token_a, token_b, fee) else {
+            return Err("Invalid token pair for V4 standard-pool discovery".to_owned());
+        };
+        let id = v4_pool_id(&key).ok_or_else(|| "Could not derive V4 PoolId".to_owned())?;
+        let slot0_raw = rpc_eth_call(
+            socket,
+            16000 + index as u64 * 2,
+            UNISWAP_V4_STATE_VIEW,
+            &encode_v4_get_slot0(&id).ok_or_else(|| "Could not encode V4 getSlot0".to_owned())?,
+        )
+        .await?;
+        let liquidity_raw = rpc_eth_call(
+            socket,
+            16001 + index as u64 * 2,
+            UNISWAP_V4_STATE_VIEW,
+            &encode_v4_get_liquidity(&id).ok_or_else(|| "Could not encode V4 getLiquidity".to_owned())?,
+        )
+        .await?;
+        let (Some((sqrt_price_x96, tick, protocol_fee, lp_fee)), Some(liquidity)) = (
+            decode_v4_slot0(&slot0_raw),
+            decode_v4_liquidity(&liquidity_raw),
+        ) else {
+            continue;
+        };
+        if sqrt_price_x96.trim_start_matches("0x").bytes().all(|byte| byte == b'0')
+            || liquidity == "0"
+        {
+            continue;
+        }
+        discovered.push(V4PoolSnapshot {
+            transaction_hash: "on_demand_evaluator_discovery".to_owned(),
+            token0: format!("0x{}", key.currency0),
+            token1: format!("0x{}", key.currency1),
+            fee,
+            tick_spacing: key.tick_spacing,
+            hooks: key.hooks,
+            pool_id: id,
+            sqrt_price_x96,
+            tick,
+            protocol_fee,
+            lp_fee,
+            liquidity,
+            observed_at_unix_secs: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs(),
+        });
+    }
+    let count = discovered.len();
+    for pool in discovered {
+        record_v4_pool(state, pool).await;
+    }
+    Ok(count)
+}
+
 // Bounded, read-only market discovery runs independently of pending swaps.
 // Always retain the canonical Sepolia WETH/USDC diagnostic pair, then add
 // adjacent token pairs seen in recently decoded public swaps. This avoids
@@ -3376,6 +3442,7 @@ async fn proactive_market_scan_loop(endpoint: String, state: AppState) {
             Ok((mut socket, _)) => {
                 let mut refreshed_v2 = 0usize;
                 let mut refreshed_v3 = 0usize;
+                let mut refreshed_v4 = 0usize;
 
                 for (token_a, token_b) in &pairs {
                     match discover_v3_pair_on_demand(&mut socket, &state, token_a, token_b).await {
@@ -3385,6 +3452,15 @@ async fn proactive_market_scan_loop(endpoint: String, state: AppState) {
                             token_b,
                             error = %error,
                             "proactive V3 market discovery failed for pair"
+                        ),
+                    }
+                    match discover_v4_pair_on_demand(&mut socket, &state, token_a, token_b).await {
+                        Ok(count) => refreshed_v4 += count,
+                        Err(error) => tracing::warn!(
+                            token_a,
+                            token_b,
+                            error = %error,
+                            "proactive V4 market discovery failed for pair"
                         ),
                     }
                     match discover_v2_pair_on_demand(&mut socket, &state, token_a, token_b).await {
@@ -3403,8 +3479,10 @@ async fn proactive_market_scan_loop(endpoint: String, state: AppState) {
                     pair_count = pairs.len(),
                     refreshed_v2,
                     refreshed_v3,
+                    refreshed_v4,
                     cached_v2 = snapshot.pools.len(),
                     cached_v3 = snapshot.v3_pools.len(),
+                    cached_v4 = snapshot.v4_pools.len(),
                     "proactive market scan completed"
                 );
             }
