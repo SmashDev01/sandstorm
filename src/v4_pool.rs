@@ -3,12 +3,30 @@
 //! Pool discovery is intentionally restricted to standard, hookless fee/tick-spacing
 //! combinations. A PoolKey is not discoverable from token addresses alone: fee,
 //! tick spacing and hooks are all part of its identity.
+use serde::Serialize;
 use tiny_keccak::{Hasher, Keccak};
 
 pub const UNISWAP_V4_POOL_MANAGER: &str = "0xE03A1074c86CFeDd5C142C4F04F1a1536e203543";
 pub const UNISWAP_V4_STATE_VIEW: &str = "0xe1dd9c3fa50edb962e442f60dfbc432e24537e4c";
 pub const UNISWAP_V4_QUOTER: &str = "0x68aFa8b853cAa7a2D40B0F6AEE5C4DbC147C8244";
 const ZERO_HOOKS: &str = "0x0000000000000000000000000000000000000000";
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct V4PoolSnapshot {
+    pub transaction_hash: String,
+    pub token0: String,
+    pub token1: String,
+    pub fee: u32,
+    pub tick_spacing: i32,
+    pub hooks: String,
+    pub pool_id: String,
+    pub sqrt_price_x96: String,
+    pub tick: i32,
+    pub protocol_fee: u32,
+    pub lp_fee: u32,
+    pub liquidity: String,
+    pub observed_at_unix_secs: u64,
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct V4PoolKey {
