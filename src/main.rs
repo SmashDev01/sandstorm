@@ -9,6 +9,7 @@ mod quote;
 pub mod simulator;
 mod transaction;
 mod v3_pool;
+pub mod v4_pool;
 
 use api::{
     record_opportunity, record_pool, record_transaction, record_v2_swap_decode,
