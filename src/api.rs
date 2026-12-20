@@ -9,6 +9,12 @@ use crate::{
     },
     quote::constant_product_amount_out,
     simulator::{estimate_v2_round_trip, V2RoundTripInput},
+    v3_pool::{
+        decode_liquidity, decode_pool_address, decode_quote_exact_input, decode_quote_exact_output,
+        decode_slot0, encode_get_pool, encode_liquidity, encode_quote_exact_input,
+        encode_quote_exact_output, encode_slot0, V3PoolSnapshot, UNISWAP_V3_FACTORY,
+        UNISWAP_V3_QUOTER_V2,
+    },
     v4_pool::{
         decode_liquidity as decode_v4_liquidity, decode_quote as decode_v4_quote,
         decode_slot0 as decode_v4_slot0, encode_get_liquidity as encode_v4_get_liquidity,
@@ -16,12 +22,6 @@ use crate::{
         encode_quote_exact_input_single as encode_v4_quote_exact_input_single,
         pool_id as v4_pool_id, standard_pool_key, V4PoolSnapshot, UNISWAP_V4_QUOTER,
         UNISWAP_V4_STATE_VIEW,
-    },
-    v3_pool::{
-        decode_liquidity, decode_pool_address, decode_quote_exact_input, decode_quote_exact_output,
-        decode_slot0, encode_get_pool, encode_liquidity, encode_quote_exact_input,
-        encode_quote_exact_output, encode_slot0, V3PoolSnapshot, UNISWAP_V3_FACTORY,
-        UNISWAP_V3_QUOTER_V2,
     },
 };
 use axum::{
@@ -3293,7 +3293,8 @@ where
             socket,
             16001 + index as u64 * 2,
             UNISWAP_V4_STATE_VIEW,
-            &encode_v4_get_liquidity(&id).ok_or_else(|| "Could not encode V4 getLiquidity".to_owned())?,
+            &encode_v4_get_liquidity(&id)
+                .ok_or_else(|| "Could not encode V4 getLiquidity".to_owned())?,
         )
         .await?;
         let (Some((sqrt_price_x96, tick, protocol_fee, lp_fee)), Some(liquidity)) = (
@@ -3302,7 +3303,10 @@ where
         ) else {
             continue;
         };
-        if sqrt_price_x96.trim_start_matches("0x").bytes().all(|byte| byte == b'0')
+        if sqrt_price_x96
+            .trim_start_matches("0x")
+            .bytes()
+            .all(|byte| byte == b'0')
             || liquidity == "0"
         {
             continue;
