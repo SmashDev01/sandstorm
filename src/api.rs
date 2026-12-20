@@ -4468,48 +4468,71 @@ async fn evaluate_v4_cross_venue(
     State(state): State<AppState>,
     Json(request): Json<CrossProtocolCompareRequest>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
-    let amount_in = request.amount_in.parse::<u128>().map_err(|_| (
-        StatusCode::BAD_REQUEST,
-        "amount_in must be a positive u128 integer string".to_owned(),
-    ))?;
+    let amount_in = request.amount_in.parse::<u128>().map_err(|_| {
+        (
+            StatusCode::BAD_REQUEST,
+            "amount_in must be a positive u128 integer string".to_owned(),
+        )
+    })?;
     if amount_in == 0 {
-        return Err((StatusCode::BAD_REQUEST, "amount_in must be positive".to_owned()));
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "amount_in must be positive".to_owned(),
+        ));
     }
     let forward_path = vec![request.token_in.clone(), request.token_out.clone()];
     let reverse_path = vec![request.token_out.clone(), request.token_in.clone()];
     if encode_quote_exact_input(&forward_path, &[3000], &request.amount_in).is_none() {
-        return Err((StatusCode::BAD_REQUEST,
-            "token_in and token_out must be distinct valid EVM addresses".to_owned()));
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "token_in and token_out must be distinct valid EVM addresses".to_owned(),
+        ));
     }
 
     let snapshot = state.dashboard.read().await;
     let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs();
-    let mut v3: Vec<V3PoolSnapshot> = snapshot.v3_pools.iter()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    let mut v3: Vec<V3PoolSnapshot> = snapshot
+        .v3_pools
+        .iter()
         .filter(|pool| {
             ((pool.token0.eq_ignore_ascii_case(&request.token_in)
                 && pool.token1.eq_ignore_ascii_case(&request.token_out))
-            || (pool.token1.eq_ignore_ascii_case(&request.token_in)
-                && pool.token0.eq_ignore_ascii_case(&request.token_out)))
-            && now.saturating_sub(pool.observed_at_unix_secs) <= MAX_POOL_RESERVE_AGE_SECS
-            && pool.liquidity.parse::<u128>().is_ok_and(|value| value > 0)
-        }).cloned().collect();
+                || (pool.token1.eq_ignore_ascii_case(&request.token_in)
+                    && pool.token0.eq_ignore_ascii_case(&request.token_out)))
+                && now.saturating_sub(pool.observed_at_unix_secs) <= MAX_POOL_RESERVE_AGE_SECS
+                && pool.liquidity.parse::<u128>().is_ok_and(|value| value > 0)
+        })
+        .cloned()
+        .collect();
     v3.sort_by_key(|pool| std::cmp::Reverse(pool.observed_at_unix_secs));
     let mut seen_v3 = std::collections::BTreeSet::new();
     v3.retain(|pool| seen_v3.insert(pool.pool_address.to_ascii_lowercase()));
     v3.truncate(8);
 
-    let mut v4: Vec<V4PoolSnapshot> = snapshot.v4_pools.iter()
+    let mut v4: Vec<V4PoolSnapshot> = snapshot
+        .v4_pools
+        .iter()
         .filter(|pool| {
             ((pool.token0.eq_ignore_ascii_case(&request.token_in)
                 && pool.token1.eq_ignore_ascii_case(&request.token_out))
-            || (pool.token1.eq_ignore_ascii_case(&request.token_in)
-                && pool.token0.eq_ignore_ascii_case(&request.token_out)))
-            && now.saturating_sub(pool.observed_at_unix_secs) <= MAX_POOL_RESERVE_AGE_SECS
-            && pool.liquidity.parse::<u128>().is_ok_and(|value| value > 0)
-            && pool.sqrt_price_x96.trim_start_matches("0x").bytes().any(|b| b != b'0')
-            && pool.hooks.eq_ignore_ascii_case("0x0000000000000000000000000000000000000000")
-        }).cloned().collect();
+                || (pool.token1.eq_ignore_ascii_case(&request.token_in)
+                    && pool.token0.eq_ignore_ascii_case(&request.token_out)))
+                && now.saturating_sub(pool.observed_at_unix_secs) <= MAX_POOL_RESERVE_AGE_SECS
+                && pool.liquidity.parse::<u128>().is_ok_and(|value| value > 0)
+                && pool
+                    .sqrt_price_x96
+                    .trim_start_matches("0x")
+                    .bytes()
+                    .any(|b| b != b'0')
+                && pool
+                    .hooks
+                    .eq_ignore_ascii_case("0x0000000000000000000000000000000000000000")
+        })
+        .cloned()
+        .collect();
     v4.sort_by_key(|pool| std::cmp::Reverse(pool.observed_at_unix_secs));
     let mut seen_v4 = std::collections::BTreeSet::new();
     v4.retain(|pool| seen_v4.insert(pool.pool_id.to_ascii_lowercase()));
@@ -4531,9 +4554,12 @@ async fn evaluate_v4_cross_venue(
 
     let endpoint = crate::network::websocket_url_env()
         .map_err(|error| (StatusCode::SERVICE_UNAVAILABLE, error.to_string()))?;
-    let (mut socket, _) = connect_async(&endpoint).await.map_err(|error| (
-        StatusCode::BAD_GATEWAY, format!("RPC WebSocket connection failed: {error}"),
-    ))?;
+    let (mut socket, _) = connect_async(&endpoint).await.map_err(|error| {
+        (
+            StatusCode::BAD_GATEWAY,
+            format!("RPC WebSocket connection failed: {error}"),
+        )
+    })?;
     let mut candidates = Vec::new();
     let mut request_id = 25000_u64;
 
@@ -4542,73 +4568,142 @@ async fn evaluate_v4_cross_venue(
         for v4_pool in &v4 {
             for v3_first in [true, false] {
                 let (route, first_pool, second_pool, first_fee, second_fee) = if v3_first {
-                    ("uniswap_v3_then_uniswap_v4", v3_pool.pool_address.clone(),
-                     v4_pool.pool_id.clone(), v3_pool.fee_tier, v4_pool.fee)
+                    (
+                        "uniswap_v3_then_uniswap_v4",
+                        v3_pool.pool_address.clone(),
+                        v4_pool.pool_id.clone(),
+                        v3_pool.fee_tier,
+                        v4_pool.fee,
+                    )
                 } else {
-                    ("uniswap_v4_then_uniswap_v3", v4_pool.pool_id.clone(),
-                     v3_pool.pool_address.clone(), v4_pool.fee, v3_pool.fee_tier)
+                    (
+                        "uniswap_v4_then_uniswap_v3",
+                        v4_pool.pool_id.clone(),
+                        v3_pool.pool_address.clone(),
+                        v4_pool.fee,
+                        v3_pool.fee_tier,
+                    )
                 };
                 let first = if v3_first {
-                    quote_v3_exact_input_rpc(&mut socket, request_id, &forward_path,
-                        v3_pool.fee_tier, amount_in).await
-                        .map(|(out, gas)| (out, gas))
+                    quote_v3_exact_input_rpc(
+                        &mut socket,
+                        request_id,
+                        &forward_path,
+                        v3_pool.fee_tier,
+                        amount_in,
+                    )
+                    .await
+                    .map(|(out, gas)| (out, gas))
                 } else {
-                    quote_v4_single(&mut socket, &request.token_in, &request.token_out,
-                        v4_pool.fee, &request.amount_in, request_id).await
-                        .and_then(|value| {
-                            let out = value.get("amount_out").and_then(serde_json::Value::as_str)
-                                .ok_or_else(|| "V4 first-leg quote omitted amount_out".to_owned())?
-                                .parse::<u128>().map_err(|_| "Invalid V4 first-leg amount_out".to_owned())?;
-                            let gas = value.get("gas_estimate").and_then(serde_json::Value::as_str)
-                                .unwrap_or("0").parse::<u128>().unwrap_or(0);
-                            Ok((out, gas))
-                        })
+                    quote_v4_single(
+                        &mut socket,
+                        &request.token_in,
+                        &request.token_out,
+                        v4_pool.fee,
+                        &request.amount_in,
+                        request_id,
+                    )
+                    .await
+                    .and_then(|value| {
+                        let out = value
+                            .get("amount_out")
+                            .and_then(serde_json::Value::as_str)
+                            .ok_or_else(|| "V4 first-leg quote omitted amount_out".to_owned())?
+                            .parse::<u128>()
+                            .map_err(|_| "Invalid V4 first-leg amount_out".to_owned())?;
+                        let gas = value
+                            .get("gas_estimate")
+                            .and_then(serde_json::Value::as_str)
+                            .unwrap_or("0")
+                            .parse::<u128>()
+                            .unwrap_or(0);
+                        Ok((out, gas))
+                    })
                 };
                 request_id += 3;
                 let candidate = match first {
                     Ok((intermediate, gas_first)) => {
                         let second = if v3_first {
-                            quote_v4_single(&mut socket, &request.token_out, &request.token_in,
-                                v4_pool.fee, &intermediate.to_string(), request_id).await
-                                .and_then(|value| {
-                                    let out = value.get("amount_out").and_then(serde_json::Value::as_str)
-                                        .ok_or_else(|| "V4 reverse quote omitted amount_out".to_owned())?
-                                        .parse::<u128>().map_err(|_| "Invalid V4 reverse amount_out".to_owned())?;
-                                    let gas = value.get("gas_estimate").and_then(serde_json::Value::as_str)
-                                        .unwrap_or("0").parse::<u128>().unwrap_or(0);
-                                    Ok((out, gas))
-                                })
+                            quote_v4_single(
+                                &mut socket,
+                                &request.token_out,
+                                &request.token_in,
+                                v4_pool.fee,
+                                &intermediate.to_string(),
+                                request_id,
+                            )
+                            .await
+                            .and_then(|value| {
+                                let out = value
+                                    .get("amount_out")
+                                    .and_then(serde_json::Value::as_str)
+                                    .ok_or_else(|| {
+                                        "V4 reverse quote omitted amount_out".to_owned()
+                                    })?
+                                    .parse::<u128>()
+                                    .map_err(|_| "Invalid V4 reverse amount_out".to_owned())?;
+                                let gas = value
+                                    .get("gas_estimate")
+                                    .and_then(serde_json::Value::as_str)
+                                    .unwrap_or("0")
+                                    .parse::<u128>()
+                                    .unwrap_or(0);
+                                Ok((out, gas))
+                            })
                         } else {
-                            quote_v3_exact_input_rpc(&mut socket, request_id, &reverse_path,
-                                v3_pool.fee_tier, intermediate).await
+                            quote_v3_exact_input_rpc(
+                                &mut socket,
+                                request_id,
+                                &reverse_path,
+                                v3_pool.fee_tier,
+                                intermediate,
+                            )
+                            .await
                         };
                         match second {
                             Ok((returned, gas_second)) => V4CrossVenueCandidate {
-                                route, first_pool, second_pool, first_fee, second_fee,
+                                route,
+                                first_pool,
+                                second_pool,
+                                first_fee,
+                                second_fee,
                                 intermediate_amount_out: Some(intermediate.to_string()),
                                 final_amount_out: Some(returned.to_string()),
                                 gross_profit_start_token: Some(signed_profit(returned, amount_in)),
                                 profitable_before_gas: Some(returned > amount_in),
-                                quote_gas_estimate_sum: gas_first.checked_add(gas_second)
+                                quote_gas_estimate_sum: gas_first
+                                    .checked_add(gas_second)
                                     .map(|value| value.to_string()),
                                 error: None,
                             },
                             Err(error) => V4CrossVenueCandidate {
-                                route, first_pool, second_pool, first_fee, second_fee,
+                                route,
+                                first_pool,
+                                second_pool,
+                                first_fee,
+                                second_fee,
                                 intermediate_amount_out: Some(intermediate.to_string()),
-                                final_amount_out: None, gross_profit_start_token: None,
+                                final_amount_out: None,
+                                gross_profit_start_token: None,
                                 profitable_before_gas: None,
                                 quote_gas_estimate_sum: Some(gas_first.to_string()),
                                 error: Some(format!("Second-leg quote failed: {error}")),
-                            }
+                            },
                         }
                     }
                     Err(error) => V4CrossVenueCandidate {
-                        route, first_pool, second_pool, first_fee, second_fee,
-                        intermediate_amount_out: None, final_amount_out: None,
-                        gross_profit_start_token: None, profitable_before_gas: None,
-                        quote_gas_estimate_sum: None, error: Some(error),
-                    }
+                        route,
+                        first_pool,
+                        second_pool,
+                        first_fee,
+                        second_fee,
+                        intermediate_amount_out: None,
+                        final_amount_out: None,
+                        gross_profit_start_token: None,
+                        profitable_before_gas: None,
+                        quote_gas_estimate_sum: None,
+                        error: Some(error),
+                    },
                 };
                 candidates.push(candidate);
                 request_id += 3;
@@ -4620,65 +4715,115 @@ async fn evaluate_v4_cross_venue(
     for i in 0..v4.len() {
         for j in (i + 1)..v4.len() {
             for (first, second) in [(&v4[i], &v4[j]), (&v4[j], &v4[i])] {
-                let first_out = quote_v4_single(&mut socket, &request.token_in, &request.token_out,
-                    first.fee, &request.amount_in, request_id).await;
+                let first_out = quote_v4_single(
+                    &mut socket,
+                    &request.token_in,
+                    &request.token_out,
+                    first.fee,
+                    &request.amount_in,
+                    request_id,
+                )
+                .await;
                 request_id += 3;
                 let candidate = match first_out {
                     Ok(value) => {
-                        let intermediate = value.get("amount_out").and_then(serde_json::Value::as_str)
-                            .unwrap_or("0").parse::<u128>().unwrap_or(0);
-                        let gas_first = value.get("gas_estimate").and_then(serde_json::Value::as_str)
-                            .unwrap_or("0").parse::<u128>().unwrap_or(0);
+                        let intermediate = value
+                            .get("amount_out")
+                            .and_then(serde_json::Value::as_str)
+                            .unwrap_or("0")
+                            .parse::<u128>()
+                            .unwrap_or(0);
+                        let gas_first = value
+                            .get("gas_estimate")
+                            .and_then(serde_json::Value::as_str)
+                            .unwrap_or("0")
+                            .parse::<u128>()
+                            .unwrap_or(0);
                         if intermediate == 0 {
                             V4CrossVenueCandidate {
                                 route: "uniswap_v4_then_uniswap_v4",
-                                first_pool: first.pool_id.clone(), second_pool: second.pool_id.clone(),
-                                first_fee: first.fee, second_fee: second.fee,
-                                intermediate_amount_out: None, final_amount_out: None,
-                                gross_profit_start_token: None, profitable_before_gas: None,
-                                quote_gas_estimate_sum: None, error: Some("Invalid first V4 quote".to_owned()),
+                                first_pool: first.pool_id.clone(),
+                                second_pool: second.pool_id.clone(),
+                                first_fee: first.fee,
+                                second_fee: second.fee,
+                                intermediate_amount_out: None,
+                                final_amount_out: None,
+                                gross_profit_start_token: None,
+                                profitable_before_gas: None,
+                                quote_gas_estimate_sum: None,
+                                error: Some("Invalid first V4 quote".to_owned()),
                             }
                         } else {
-                            match quote_v4_single(&mut socket, &request.token_out, &request.token_in,
-                                second.fee, &intermediate.to_string(), request_id).await {
+                            match quote_v4_single(
+                                &mut socket,
+                                &request.token_out,
+                                &request.token_in,
+                                second.fee,
+                                &intermediate.to_string(),
+                                request_id,
+                            )
+                            .await
+                            {
                                 Ok(value) => {
-                                    let returned = value.get("amount_out").and_then(serde_json::Value::as_str)
-                                        .unwrap_or("0").parse::<u128>().unwrap_or(0);
-                                    let gas_second = value.get("gas_estimate").and_then(serde_json::Value::as_str)
-                                        .unwrap_or("0").parse::<u128>().unwrap_or(0);
+                                    let returned = value
+                                        .get("amount_out")
+                                        .and_then(serde_json::Value::as_str)
+                                        .unwrap_or("0")
+                                        .parse::<u128>()
+                                        .unwrap_or(0);
+                                    let gas_second = value
+                                        .get("gas_estimate")
+                                        .and_then(serde_json::Value::as_str)
+                                        .unwrap_or("0")
+                                        .parse::<u128>()
+                                        .unwrap_or(0);
                                     V4CrossVenueCandidate {
                                         route: "uniswap_v4_then_uniswap_v4",
-                                        first_pool: first.pool_id.clone(), second_pool: second.pool_id.clone(),
-                                        first_fee: first.fee, second_fee: second.fee,
+                                        first_pool: first.pool_id.clone(),
+                                        second_pool: second.pool_id.clone(),
+                                        first_fee: first.fee,
+                                        second_fee: second.fee,
                                         intermediate_amount_out: Some(intermediate.to_string()),
                                         final_amount_out: Some(returned.to_string()),
-                                        gross_profit_start_token: Some(signed_profit(returned, amount_in)),
+                                        gross_profit_start_token: Some(signed_profit(
+                                            returned, amount_in,
+                                        )),
                                         profitable_before_gas: Some(returned > amount_in),
-                                        quote_gas_estimate_sum: gas_first.checked_add(gas_second).map(|v| v.to_string()),
+                                        quote_gas_estimate_sum: gas_first
+                                            .checked_add(gas_second)
+                                            .map(|v| v.to_string()),
                                         error: None,
                                     }
                                 }
                                 Err(error) => V4CrossVenueCandidate {
                                     route: "uniswap_v4_then_uniswap_v4",
-                                    first_pool: first.pool_id.clone(), second_pool: second.pool_id.clone(),
-                                    first_fee: first.fee, second_fee: second.fee,
+                                    first_pool: first.pool_id.clone(),
+                                    second_pool: second.pool_id.clone(),
+                                    first_fee: first.fee,
+                                    second_fee: second.fee,
                                     intermediate_amount_out: Some(intermediate.to_string()),
-                                    final_amount_out: None, gross_profit_start_token: None,
+                                    final_amount_out: None,
+                                    gross_profit_start_token: None,
                                     profitable_before_gas: None,
                                     quote_gas_estimate_sum: Some(gas_first.to_string()),
                                     error: Some(format!("Second-leg quote failed: {error}")),
-                                }
+                                },
                             }
                         }
                     }
                     Err(error) => V4CrossVenueCandidate {
                         route: "uniswap_v4_then_uniswap_v4",
-                        first_pool: first.pool_id.clone(), second_pool: second.pool_id.clone(),
-                        first_fee: first.fee, second_fee: second.fee,
-                        intermediate_amount_out: None, final_amount_out: None,
-                        gross_profit_start_token: None, profitable_before_gas: None,
-                        quote_gas_estimate_sum: None, error: Some(error),
-                    }
+                        first_pool: first.pool_id.clone(),
+                        second_pool: second.pool_id.clone(),
+                        first_fee: first.fee,
+                        second_fee: second.fee,
+                        intermediate_amount_out: None,
+                        final_amount_out: None,
+                        gross_profit_start_token: None,
+                        profitable_before_gas: None,
+                        quote_gas_estimate_sum: None,
+                        error: Some(error),
+                    },
                 };
                 candidates.push(candidate);
                 request_id += 3;
@@ -4686,10 +4831,18 @@ async fn evaluate_v4_cross_venue(
         }
     }
 
-    let best_gross_candidate_index = candidates.iter().enumerate()
-        .filter_map(|(index, candidate)| candidate.final_amount_out.as_ref()
-            .and_then(|value| value.parse::<u128>().ok()).map(|amount| (index, amount)))
-        .max_by_key(|(_, amount)| *amount).map(|(index, _)| index);
+    let best_gross_candidate_index = candidates
+        .iter()
+        .enumerate()
+        .filter_map(|(index, candidate)| {
+            candidate
+                .final_amount_out
+                .as_ref()
+                .and_then(|value| value.parse::<u128>().ok())
+                .map(|amount| (index, amount))
+        })
+        .max_by_key(|(_, amount)| *amount)
+        .map(|(index, _)| index);
     Ok(Json(serde_json::json!({
         "token_in": request.token_in,
         "token_out": request.token_out,
