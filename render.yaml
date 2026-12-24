@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: sandstorm-api
+    runtime: docker
+    plan: free
+    region: frankfurt
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/status
+    autoDeploy: true
+    envVars:
+      - key: RUST_LOG
+        value: info
+      - key: SANDSTORM_PROACTIVE_SCAN
+        value: "false"
