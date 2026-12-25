@@ -2,7 +2,7 @@
   "rewrites": [
     {
       "source": "/api/:path*",
-      "destination": "https://sandstorm-api.onrender.com/api/:path*"
+      "destination": "https://sandstorm-api-0znw.onrender.com/api/:path*"
     }
   ]
 }
